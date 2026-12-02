@@ -2,7 +2,6 @@ package com.barofarm.payment.payment.application;
 
 import com.barofarm.dto.ResponseDto;
 import com.barofarm.exception.CustomException;
-import com.barofarm.payment.deposit.application.DepositService;
 import com.barofarm.payment.payment.application.dto.response.TossPaymentConfirmInfo;
 import com.barofarm.payment.payment.domain.Payment;
 import com.barofarm.payment.payment.domain.PaymentOutboxEvent;
@@ -29,7 +28,6 @@ public class PaymentTransactionService {
     private long recoveryAgeSeconds = 300;
     private final PaymentRepository paymentRepository;
     private final PaymentOutboxEventRepository outboxRepository;
-    private final DepositService depositService;
     private final ObjectMapper objectMapper;
 
     @Transactional
@@ -89,13 +87,6 @@ public class PaymentTransactionService {
         } catch (JsonProcessingException e) {
             throw new CustomException(PaymentErrorCode.OUTBOX_SERIALIZATION_FAILED);
         }
-        return ResponseDto.ok(TossPaymentConfirmInfo.from(saved));
-    }
-
-    @Transactional
-    public ResponseDto<TossPaymentConfirmInfo> saveDepositCharge(UUID userId, TossPaymentResponse response) {
-        Payment saved = paymentRepository.save(Payment.of(userId, response, Purpose.DEPOSIT_CHARGE));
-        depositService.markDepositCharge(userId, UUID.fromString(response.orderId()));
         return ResponseDto.ok(TossPaymentConfirmInfo.from(saved));
     }
 }
