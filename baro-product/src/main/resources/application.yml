@@ -1,0 +1,26 @@
+server:
+  port: ${SERVER_PORT:8082}
+
+api:
+  v1: /api/v1
+
+spring:
+  application:
+    name: product-service
+  datasource:
+    url: ${SPRING_DATASOURCE_URL:jdbc:mysql://localhost:3307/baro_product?useSSL=false&serverTimezone=Asia/Seoul&allowPublicKeyRetrieval=true}
+    username: ${SPRING_DATASOURCE_USERNAME:barouser}
+    password: ${SPRING_DATASOURCE_PASSWORD:baropassword}
+  jpa:
+    hibernate:
+      ddl-auto: update
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    consumer:
+      group-id: product-service
+      auto-offset-reset: latest
+      value-deserializer: org.springframework.kafka.support.serializer.JsonDeserializer
+      properties:
+        spring.json.use.type.headers: false
+    producer:
+      value-serializer: org.apache.kafka.common.serialization.StringSerializer

@@ -29,7 +29,6 @@ if [ $LINT_EXIT -ne 0 ]; then
     if grep -qE "$BUILD_FAILURE_PATTERNS" "$OUTPUT_FILE" 2>/dev/null; then
         echo ""
         echo "⚠️  빌드 실패로 인해 코드 품질 검사를 건너뜁니다."
-        echo "   (Spring Cloud Gateway 등 의존성 문제는 무시하고 커밋을 진행합니다)"
         echo ""
         rm -f "$OUTPUT_FILE"
         exit 0

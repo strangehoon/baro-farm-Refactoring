@@ -1,5 +1,4 @@
 server:
-  # baro-user 모듈과 포트 겹쳐서 8083으로 변경
   port: ${SERVER_PORT:8083}
 
 api:
@@ -8,5 +7,20 @@ api:
 spring:
   application:
     name: order-service
-  profiles:
-    active: ${SPRING_PROFILES_ACTIVE:local}
+  datasource:
+    url: ${SPRING_DATASOURCE_URL:jdbc:mysql://localhost:3307/baro_order?useSSL=false&serverTimezone=Asia/Seoul&allowPublicKeyRetrieval=true}
+    username: ${SPRING_DATASOURCE_USERNAME:barouser}
+    password: ${SPRING_DATASOURCE_PASSWORD:baropassword}
+  jpa:
+    hibernate:
+      ddl-auto: update
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    consumer:
+      group-id: order-service
+      auto-offset-reset: latest
+      value-deserializer: org.springframework.kafka.support.serializer.JsonDeserializer
+      properties:
+        spring.json.use.type.headers: false
+    producer:
+      value-serializer: org.apache.kafka.common.serialization.StringSerializer

@@ -8,7 +8,8 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 
 @FeignClient(
-    name = "shopping-service",
+    name = "product-service",
+    url = "${PRODUCT_SERVICE_URL:http://localhost:8082}",
     configuration = InventoryFeignConfig.class,
     path = "/internal/inventories"
 )

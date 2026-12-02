@@ -117,20 +117,6 @@ public class Payment extends BaseEntity {
         this.approvedAt = response.approvedAt() == null ? null : response.approvedAt().toLocalDateTime();
     }
 
-    public static Payment of(UUID userId, UUID orderId, Long amount) {
-        LocalDateTime now = LocalDateTime.now();
-        return new Payment(
-            userId,
-            "DEPOSIT:" + orderId,
-            orderId,
-            amount,
-            "DEPOSIT",
-            Purpose.ORDER_PAYMENT,
-            now,
-            now
-        );
-    }
-
     public void markConfirmed(String method, LocalDateTime approvedAt, LocalDateTime requestedAt) {
         this.status = PaymentStatus.CONFIRMED;
         this.method = method;
