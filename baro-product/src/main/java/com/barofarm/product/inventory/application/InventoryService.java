@@ -112,10 +112,20 @@ public class InventoryService {
         }
 
         for (InventoryReservation inventoryReservation : reservations) {
+            InventoryReservationStatus reservationStatus =
+                inventoryReservation.getInventoryReservationStatus();
+            if (reservationStatus == InventoryReservationStatus.CANCELED) {
+                continue;
+            }
+
             Inventory inventory = inventoryReservation.getInventory();
             Long requestedQuantity = inventoryReservation.getReservedQuantity();
 
-            inventory.markCancel(requestedQuantity);
+            if (reservationStatus == InventoryReservationStatus.CONFIRMED) {
+                inventory.restoreConfirmedQuantity(requestedQuantity);
+            } else {
+                inventory.markCancel(requestedQuantity);
+            }
             inventoryReservation.markCancel();
         }
     }

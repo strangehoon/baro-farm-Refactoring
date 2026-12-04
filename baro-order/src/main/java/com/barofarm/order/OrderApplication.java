@@ -1,5 +1,6 @@
 package com.barofarm.order;
 
+import com.barofarm.config.FrontendCorsConfiguration;
 import com.barofarm.config.JpaAuditingConfig;
 import com.barofarm.order.order.config.InventoryFeignConfig;
 import org.springframework.boot.SpringApplication;
@@ -11,7 +12,7 @@ import org.springframework.scheduling.annotation.EnableScheduling;
 @SpringBootApplication
 @EnableScheduling
 @EnableFeignClients(defaultConfiguration = InventoryFeignConfig.class)
-@Import(JpaAuditingConfig.class)
+@Import({JpaAuditingConfig.class, FrontendCorsConfiguration.class})
 public class OrderApplication {
 
     public static void main(String[] args) {

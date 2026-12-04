@@ -87,3 +87,10 @@ baro-auth/.env
 
 .gradle-user-home/
 .gradle-local/
+
+# Frontend
+frontend/node_modules/
+frontend/dist/
+*.tsbuildinfo
+frontend/.env*
+!frontend/.env.example

@@ -1,7 +1,6 @@
 package com.barofarm.product.inventory.domain;
 
 import static com.barofarm.product.inventory.exception.InventoryErrorCode.ALREADY_CANCELED;
-import static com.barofarm.product.inventory.exception.InventoryErrorCode.ALREADY_CONFIRMED;
 
 import com.barofarm.exception.CustomException;
 import jakarta.persistence.Column;
@@ -76,8 +75,8 @@ public class InventoryReservation {
     }
 
     public void markCancel() {
-        if (this.inventoryReservationStatus == InventoryReservationStatus.CONFIRMED) {
-            throw new CustomException(ALREADY_CONFIRMED);
+        if (this.inventoryReservationStatus == InventoryReservationStatus.CANCELED) {
+            return;
         }
         this.inventoryReservationStatus = InventoryReservationStatus.CANCELED;
     }
