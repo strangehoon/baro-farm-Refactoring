@@ -251,7 +251,7 @@ describe('API individual Toss payment flow', () => {
   it('confirms a Toss success redirect once in React StrictMode', async () => {
     const api = await import('../api')
     vi.mocked(api.fetchProducts).mockResolvedValue([])
-    vi.mocked(api.confirmPayment).mockResolvedValue(undefined as never)
+    vi.mocked(api.confirmPayment).mockResolvedValue({ status: 'CONFIRMED' })
     localStorage.setItem('baro-user-id', userId)
     window.history.replaceState({}, '', '/?paymentKey=payment-1&orderId=order-1&amount=5000')
     const { default: App } = await import('./App')
@@ -263,6 +263,45 @@ describe('API individual Toss payment flow', () => {
     expect(await screen.findByRole('status')).toHaveTextContent('결제가 완료됐습니다.')
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   })
+
+  it('does not report success or clear the cart while payment is pending', async () => {
+    const api = await import('../api')
+    const product = productFixture()[0]
+    const savedCart = [{ product, inventory: product.inventories[0], quantity: 1 }]
+    vi.mocked(api.fetchProducts).mockResolvedValue(productFixture())
+    vi.mocked(api.confirmPayment).mockResolvedValue({ status: 'PENDING' })
+    localStorage.setItem('baro-user-id', userId)
+    localStorage.setItem('baro-cart', JSON.stringify(savedCart))
+    window.history.replaceState({}, '', '/?paymentKey=payment-1&orderId=order-1&amount=5000')
+    const { default: App } = await import('./App')
+
+    render(<App />)
+
+    expect(await screen.findByRole('status')).toHaveTextContent('결제 확인 중입니다.')
+    expect(screen.queryByText('결제가 완료됐습니다.')).not.toBeInTheDocument()
+    expect(screen.getByText('장바구니 1')).toBeInTheDocument()
+    expect(JSON.parse(localStorage.getItem('baro-cart') ?? '[]')).toHaveLength(1)
+  })
+
+  it.each(['FAILED', 'REFUNDED'] as const)(
+    'does not report success when payment status is %s', async status => {
+      const api = await import('../api')
+      const alert = vi.spyOn(window, 'alert').mockImplementation(() => {})
+      vi.mocked(api.fetchProducts).mockResolvedValue([])
+      vi.mocked(api.confirmPayment).mockResolvedValue({ status })
+      localStorage.setItem('baro-user-id', userId)
+      window.history.replaceState({}, '', '/?paymentKey=payment-1&orderId=order-1&amount=5000')
+      const { default: App } = await import('./App')
+
+      render(<App />)
+
+      const expectedMessage = status === 'FAILED'
+        ? '결제가 승인되지 않았습니다.'
+        : '결제가 취소 또는 환불되어 완료되지 않았습니다.'
+      await waitFor(() => expect(alert).toHaveBeenCalledWith(expectedMessage))
+      expect(screen.queryByText('결제가 완료됐습니다.')).not.toBeInTheDocument()
+    },
+  )
 
   it('explains when the payment confirmation service cannot be reached', async () => {
     const api = await import('../api')

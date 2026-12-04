@@ -94,7 +94,19 @@ export default function App() {
     if (paymentKey && orderId && amount && userId) {
       history.replaceState({}, '', '/')
       confirmPayment(userId, paymentKey, orderId, amount)
-        .then(() => { setNotice('결제가 완료됐습니다.'); setCart([]); history.replaceState({}, '', '/') })
+        .then(result => {
+          if (result.status === 'CONFIRMED') {
+            setNotice('결제가 완료됐습니다.')
+            setCart([])
+            history.replaceState({}, '', '/')
+          } else if (result.status === 'PENDING') {
+            setNotice('결제 확인 중입니다. 주문 내역에서 상태를 확인해 주세요.')
+          } else if (result.status === 'FAILED') {
+            setError('결제가 승인되지 않았습니다.')
+          } else {
+            setError('결제가 취소 또는 환불되어 완료되지 않았습니다.')
+          }
+        })
         .catch((reason: unknown) => {
           if (reason instanceof TypeError) {
             window.alert('결제 서버에 연결할 수 없어 결제를 확인하지 못했습니다.')

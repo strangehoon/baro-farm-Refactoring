@@ -1,4 +1,4 @@
-import type { Order, Product } from './types'
+import type { Order, PaymentConfirmation, Product } from './types'
 
 const orderApi = import.meta.env.VITE_ORDER_API_URL ?? 'http://localhost:8083'
 const paymentApi = import.meta.env.VITE_PAYMENT_API_URL ?? 'http://localhost:8088'
@@ -44,7 +44,7 @@ export function cancelOrder(userId: string, orderId: string) {
 }
 
 export function confirmPayment(userId: string, paymentKey: string, orderId: string, amount: number) {
-  return request(`${paymentApi}/api/v1/payments/toss/confirm`, {
+  return request<PaymentConfirmation>(`${paymentApi}/api/v1/payments/toss/confirm`, {
     method: 'POST', headers: userHeaders(userId),
     body: JSON.stringify({ paymentKey, orderId, amount }),
   })

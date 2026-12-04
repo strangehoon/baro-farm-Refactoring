@@ -1,5 +1,9 @@
 export type ApiResponse<T> = { status: number; data: T; message: string | null }
 
+export type PaymentConfirmation = {
+  status: 'PENDING' | 'CONFIRMED' | 'FAILED' | 'REFUNDED'
+}
+
 export type Product = {
   productId: string
   name: string
