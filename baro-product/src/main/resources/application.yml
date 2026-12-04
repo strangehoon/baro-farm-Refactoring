@@ -24,3 +24,9 @@ spring:
         spring.json.use.type.headers: false
     producer:
       value-serializer: org.apache.kafka.common.serialization.StringSerializer
+
+app:
+  frontend-origin: ${FRONTEND_ORIGIN:http://localhost:5173}
+  catalog:
+    seed:
+      enabled: ${CATALOG_SEED_ENABLED:true}

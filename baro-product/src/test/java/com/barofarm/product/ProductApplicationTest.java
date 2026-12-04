@@ -1,9 +1,11 @@
 package com.barofarm.product;
 
-import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.data.jpa.repository.config.EnableJpaAuditing;
+import com.barofarm.product.config.BaseServiceTest;
+import org.junit.jupiter.api.Test;
 
-@SpringBootTest
-@EnableJpaAuditing
-public class ProductApplicationTest {
+class ProductApplicationTest extends BaseServiceTest {
+
+    @Test
+    void applicationContextLoads() {
+    }
 }

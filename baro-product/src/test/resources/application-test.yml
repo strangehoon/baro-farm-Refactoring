@@ -1,12 +1,10 @@
 spring:
-  datasource:
-    url: jdbc:h2:mem:product-test;DB_CLOSE_DELAY=-1;MODE=MySQL
-    driver-class-name: org.h2.Driver
-    username: sa
-    password:
-  jpa:
-    database-platform: org.hibernate.dialect.H2Dialect
-    hibernate:
-      ddl-auto: create-drop
+  cloud:
+    config:
+      enabled: false
 api:
   v1: /api/v1
+app:
+  catalog:
+    seed:
+      enabled: false

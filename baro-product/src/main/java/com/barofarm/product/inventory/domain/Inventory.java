@@ -100,6 +100,14 @@ public class Inventory extends BaseEntity {
         this.reservedQuantity -= requestedQuantity;
     }
 
+    public void restoreConfirmedQuantity(Long requestedQuantity) {
+        if (requestedQuantity == null || requestedQuantity <= 0) {
+            throw new CustomException(INVALID_REQUEST);
+        }
+
+        this.quantity += requestedQuantity;
+    }
+
     public void addInventoryReservation(InventoryReservation inventoryReservation) {
         this.inventoryReservations.add(inventoryReservation);
         inventoryReservation.assignInventory(this);
