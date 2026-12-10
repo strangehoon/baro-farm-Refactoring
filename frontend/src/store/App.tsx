@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { loadTossPayments } from '@tosspayments/tosspayments-sdk'
-import { cancelOrder, confirmPayment, createOrder, fetchOrder, fetchOrders, fetchProducts } from '../api'
+import { cancelOrder, confirmPayment, createOrder, fetchOrder, fetchOrders, fetchProducts, isConfirmationPending } from '../api'
 import type { CartLine, Order, Product } from '../types'
 
 const clientKey = import.meta.env.VITE_TOSS_CLIENT_KEY as string | undefined
@@ -162,6 +162,10 @@ export default function App() {
       })
       if (order.status !== 'AWAITING_PAYMENT') {
         setNotice(order.status === 'PENDING' ? '주문 접수 중입니다. 잠시 후 다시 확인해 주세요.' : orderStatusLabel(order.status))
+        return
+      }
+      if (isConfirmationPending(userId, order.orderId)) {
+        setNotice('결제 확인 중입니다. 주문 내역에서 상태를 확인해 주세요.')
         return
       }
       await payment.requestPayment({

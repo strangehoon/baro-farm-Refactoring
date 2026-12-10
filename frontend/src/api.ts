@@ -43,6 +43,7 @@ export async function createOrder(userId: string, body: unknown) {
     sessionStorage.setItem(storageKey, `${attempt}:${order.orderId}`)
   } else {
     sessionStorage.removeItem(storageKey)
+    sessionStorage.removeItem(confirmationKey(userId, order.orderId))
   }
   return order
 }
@@ -63,7 +64,17 @@ export function cancelOrder(userId: string, orderId: string) {
   })
 }
 
+function confirmationKey(userId: string, orderId: string) {
+  return `payment-confirming:${userId}:${orderId}`
+}
+
+export function isConfirmationPending(userId: string, orderId: string) {
+  return sessionStorage.getItem(confirmationKey(userId, orderId)) !== null
+}
+
 export async function confirmPayment(userId: string, paymentKey: string, orderId: string, amount: number) {
+  const marker = confirmationKey(userId, orderId)
+  sessionStorage.setItem(marker, '1')
   const result = await request<PaymentConfirmation>(`${paymentApi}/api/v1/payments/toss/confirm`, {
     method: 'POST', headers: userHeaders(userId),
     body: JSON.stringify({ paymentKey, orderId, amount }),
@@ -71,6 +82,7 @@ export async function confirmPayment(userId: string, paymentKey: string, orderId
   if (result.status === 'CONFIRMED' || result.status === 'FAILED' || result.status === 'REFUNDED') {
     const storageKey = `order-attempt:${userId}`
     if (sessionStorage.getItem(storageKey)?.split(':')[2] === orderId) sessionStorage.removeItem(storageKey)
+    sessionStorage.removeItem(marker)
   }
   return result
 }

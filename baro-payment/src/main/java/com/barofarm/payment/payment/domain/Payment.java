@@ -56,51 +56,19 @@ public class Payment extends BaseEntity {
     @Column(name = "fail_reason")
     private String failReason;
 
-    private Payment(UUID userId,
-                    String paymentKey,
-                    UUID orderId,
-                    Long amount,
-                    String method,
-                    Purpose purpose,
-                    LocalDateTime requstedAt,
-                    LocalDateTime approvedAt
-    ) {
+    private Payment(UUID userId, String paymentKey, UUID orderId, Long amount) {
         this.id = UUID.randomUUID();
         this.userId = userId;
         this.paymentKey = paymentKey;
         this.orderId = orderId;
         this.amount = amount;
-        this.method = method;
-        this.purpose = purpose;
-        this.requestedAt = requstedAt;
-        this.approvedAt = approvedAt;
-        this.status = PaymentStatus.CONFIRMED;
-        this.failReason = null;
-    }
-
-
-    public static Payment of(UUID userId, TossPaymentResponse response, Purpose purpose) {
-        return new Payment(
-            userId,
-            response.paymentKey(),
-            UUID.fromString(response.orderId()),
-            response.totalAmount(),
-            response.method(),
-            purpose,
-            response.requestedAt() != null
-                ? response.requestedAt().toLocalDateTime()
-                : null,
-            response.approvedAt() != null
-                ? response.approvedAt().toLocalDateTime()
-                : null
-        );
+        this.purpose = Purpose.ORDER_PAYMENT;
+        this.requestedAt = LocalDateTime.now();
+        this.status = PaymentStatus.PENDING;
     }
 
     public static Payment pending(UUID userId, String paymentKey, UUID orderId, Long amount) {
-        Payment payment = new Payment(userId, paymentKey, orderId, amount, null, Purpose.ORDER_PAYMENT,
-            LocalDateTime.now(), null);
-        payment.status = PaymentStatus.PENDING;
-        return payment;
+        return new Payment(userId, paymentKey, orderId, amount);
     }
 
     public void confirm(TossPaymentResponse response) {
@@ -116,16 +84,6 @@ public class Payment extends BaseEntity {
         this.requestedAt = response.requestedAt() == null ? null : response.requestedAt().toLocalDateTime();
         this.approvedAt = response.approvedAt() == null ? null : response.approvedAt().toLocalDateTime();
     }
-
-    public void markConfirmed(String method, LocalDateTime approvedAt, LocalDateTime requestedAt) {
-        this.status = PaymentStatus.CONFIRMED;
-        this.method = method;
-        this.approvedAt = approvedAt;
-        this.requestedAt = requestedAt;
-        this.failReason = null;
-    }
-
-
 
     public void fail(String reason) {
         this.status = PaymentStatus.FAILED;

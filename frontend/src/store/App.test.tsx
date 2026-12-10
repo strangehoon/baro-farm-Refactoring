@@ -9,6 +9,7 @@ vi.mock('../api', () => ({
   fetchOrder: vi.fn(),
   fetchOrders: vi.fn(),
   fetchProducts: vi.fn(),
+  isConfirmationPending: vi.fn(),
 }))
 
 vi.mock('@tosspayments/tosspayments-sdk', () => ({
@@ -42,11 +43,13 @@ describe('API individual Toss payment flow', () => {
     window.history.replaceState({}, '', '/')
   })
 
-  beforeEach(() => {
+  beforeEach(async () => {
     vi.resetModules()
     vi.clearAllMocks()
     vi.stubEnv('VITE_TOSS_CLIENT_KEY', '')
     localStorage.clear()
+    sessionStorage.clear()
+    vi.mocked((await import('../api')).isConfirmationPending).mockReturnValue(false)
   })
 
   it('does not create an order when the client key is missing', async () => {
@@ -95,6 +98,26 @@ describe('API individual Toss payment flow', () => {
       failUrl: `${window.location.origin}/`,
     }))
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  it('keeps the payment window closed while confirmation is pending', async () => {
+    vi.stubEnv('VITE_TOSS_CLIENT_KEY', 'test_ck_account')
+    const api = await import('../api')
+    const toss = await import('@tosspayments/tosspayments-sdk')
+    vi.mocked(api.fetchProducts).mockResolvedValue(productFixture())
+    vi.mocked(api.createOrder).mockResolvedValue({
+      orderId: 'order-1', totalAmount: 5000, status: 'AWAITING_PAYMENT', items: [],
+    })
+    vi.mocked(api.isConfirmationPending).mockReturnValue(true)
+    const requestPayment = vi.fn()
+    vi.mocked(toss.loadTossPayments).mockResolvedValue({ payment: () => ({ requestPayment }) } as never)
+    localStorage.setItem('baro-user-id', userId)
+    const { default: App } = await import('./App')
+    render(<App />)
+    fireEvent.click(await screen.findByRole('button', { name: /Apple/ }))
+    fireEvent.submit(document.querySelector('form')!)
+    expect(await screen.findByRole('status')).toHaveTextContent('결제 확인 중입니다.')
+    expect(requestPayment).not.toHaveBeenCalled()
   })
 
   it('restores the cart after the app is reloaded', async () => {

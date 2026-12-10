@@ -25,10 +25,8 @@ public class PendingPaymentRecoveryScheduler {
                 }
                 TossPaymentResponse response = tossPaymentClient.findPayment(payment.getPaymentKey());
                 if (response != null && "DONE".equals(response.status())) {
-                    response = tossPaymentClient.refund(new com.barofarm.payment.payment.application.dto.request
-                        .TossPaymentRefundCommand(payment.getPaymentKey(), "Incomplete payment recovery"));
-                }
-                if (response != null && "CANCELED".equals(response.status())) {
+                    transactionService.confirmOrderPayment(payment.getPaymentKey(), response);
+                } else if (response != null && "CANCELED".equals(response.status())) {
                     transactionService.finishPending(payment.getPaymentKey(), PaymentStatus.REFUNDED, null);
                 } else if (response != null && ("ABORTED".equals(response.status())
                         || "EXPIRED".equals(response.status()))) {

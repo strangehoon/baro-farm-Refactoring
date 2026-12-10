@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { createOrder, fetchProducts } from './api'
+import { confirmPayment, createOrder, fetchProducts, isConfirmationPending } from './api'
 
 describe('fetchProducts', () => {
   afterEach(() => vi.unstubAllGlobals())
@@ -55,4 +55,20 @@ describe('결제창 재진입', () => {
     expect(fetchMock.mock.calls[3][1]?.headers).not.toEqual(fetchMock.mock.calls[0][1]?.headers)
   })
 
+  it('승인 확인 중인 주문을 기억하고 뒤늦은 승인 응답이 새 구매를 지우지 않는다', async () => {
+    const order = { orderId: 'A', status: 'AWAITING_PAYMENT' }
+    fetchMock.mockResolvedValueOnce(reply(order)).mockRejectedValueOnce(new TypeError('offline'))
+    await createOrder(user, cart)
+    await expect(confirmPayment(user, 'key', 'A', 5000)).rejects.toThrow('offline')
+    expect(isConfirmationPending(user, 'A')).toBe(true)
+    const changed = { quantity: 2 }
+    const nextOrder = { ...order, orderId: 'B' }
+    fetchMock.mockResolvedValueOnce(reply(nextOrder)).mockResolvedValueOnce(reply({ status: 'CONFIRMED' }))
+      .mockResolvedValueOnce(reply(nextOrder))
+    await createOrder(user, changed)
+    await confirmPayment(user, 'key', 'A', 5000)
+    expect(isConfirmationPending(user, 'A')).toBe(false)
+    await createOrder(user, changed)
+    expect(fetchMock.mock.calls.at(-1)?.[0]).toMatch(/\/orders\/B$/)
+  })
 })
