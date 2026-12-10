@@ -47,16 +47,9 @@ public class OrderOrchestrator {
             );
             inventoryClient.reserveInventory(reserveRequest);
 
-        } catch (Exception e){
+        } catch (Exception e) {
             // 예약 실패 또는 응답 유실에 대비해 주문 실패 처리와 재고 취소 요청
-            try {
-                orderService.failAndEnqueueInventoryCancelIfPending(orderCreateInfo.orderId());
-            } catch (Exception recoveryException) {
-                e.addSuppressed(recoveryException);
-                org.slf4j.LoggerFactory.getLogger(OrderOrchestrator.class)
-                    .error("Order compensation registration failed. orderId={}",
-                        orderCreateInfo.orderId(), recoveryException);
-            }
+            orderService.failAndEnqueueInventoryCancelIfPending(orderCreateInfo.orderId());
             throw e;
         }
 
