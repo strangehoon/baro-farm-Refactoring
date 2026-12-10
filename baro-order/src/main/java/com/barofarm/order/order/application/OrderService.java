@@ -96,10 +96,14 @@ public class OrderService {
     }
 
     private void enqueueInventoryCancel(UUID orderId) {
+        enqueueInventoryCancel(orderId, "ORDER_CREATION_FAILED");
+    }
+
+    private void enqueueInventoryCancel(UUID orderId, String reason) {
         try {
             String payload = objectMapper.writeValueAsString(Map.of(
                 "eventId", UUID.randomUUID(), "orderId", orderId,
-                "reason", "ORDER_CREATION_FAILED"));
+                "reason", reason));
             orderOutboxEventRepository.save(OrderOutboxEvent.pending(
                 "ORDER", orderId.toString(), "inventory-cancel-requested", orderId.toString(), payload));
         } catch (JsonProcessingException e) {
@@ -122,19 +126,16 @@ public class OrderService {
     }
 
     @Transactional
-    public void markFailed(UUID orderId) {
-        Order order = orderRepository.findById(orderId)
+    public boolean beginExpiration(UUID orderId) {
+        Order order = orderRepository.findByIdForUpdate(orderId)
             .orElseThrow(() -> new CustomException(ORDER_NOT_FOUND));
+        if (order.getStatus() != OrderStatus.AWAITING_PAYMENT) {
+            return false;
+        }
 
-        order.markFailed();
-    }
-
-    @Transactional
-    public void markExpired(UUID orderId) {
-        Order order = orderRepository.findById(orderId)
-            .orElseThrow(() -> new CustomException(ORDER_NOT_FOUND));
-
-        order.markExpired();
+        order.markExpirationPending();
+        enqueueInventoryCancel(orderId, "AWAITING_PAYMENT_EXPIRED");
+        return true;
     }
 
     @Transactional(readOnly = true)

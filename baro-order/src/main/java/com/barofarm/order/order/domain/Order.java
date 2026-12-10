@@ -107,7 +107,15 @@ public class Order extends BaseEntity {
     }
 
     public void markExpired() {
-        this.status = OrderStatus.EXPIRED;
+        if (this.status == OrderStatus.EXPIRATION_PENDING) {
+            this.status = OrderStatus.EXPIRED;
+        }
+    }
+
+    public void markExpirationPending() {
+        if (this.status == OrderStatus.AWAITING_PAYMENT) {
+            this.status = OrderStatus.EXPIRATION_PENDING;
+        }
     }
 
     public void markConfirmed(){

@@ -12,6 +12,7 @@ function money(value: number) {
 const orderStatusLabels: Record<string, string> = {
   PENDING: '주문 접수',
   AWAITING_PAYMENT: '결제 대기',
+  EXPIRATION_PENDING: '결제 만료 처리 중',
   CONFIRMED: '결제 완료',
   CANCEL_PENDING: '취소 처리 중',
   CANCELED: '취소 완료',
