@@ -5,6 +5,7 @@ import static com.barofarm.order.order.exception.OrderErrorCode.ORDER_NOT_FOUND;
 import com.barofarm.exception.CustomException;
 import com.barofarm.order.order.domain.Order;
 import com.barofarm.order.order.domain.OrderRepository;
+import com.barofarm.order.order.domain.OrderStatus;
 import com.barofarm.order.order.infrastructure.kafka.consumer.dto.InventoryConfirmedFailEvent;
 import lombok.RequiredArgsConstructor;
 import org.springframework.kafka.annotation.KafkaListener;
@@ -33,8 +34,10 @@ public class InventoryConfirmedFailConsumer {
     )
     @Transactional
     public void handle(InventoryConfirmedFailEvent event) {
-        Order order = orderRepository.findById(event.orderId())
+        Order order = orderRepository.findByIdForUpdate(event.orderId())
             .orElseThrow(() -> new CustomException(ORDER_NOT_FOUND));
-        order.markFailed();
+        if (order.getStatus() == OrderStatus.AWAITING_PAYMENT) {
+            order.markFailed();
+        }
     }
 }

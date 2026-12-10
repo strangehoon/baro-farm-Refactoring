@@ -10,6 +10,7 @@ import com.barofarm.order.order.domain.OrderRepository;
 import com.barofarm.order.order.domain.OrderStatus;
 import com.barofarm.order.order.exception.OrderErrorCode;
 import com.barofarm.order.order.infrastructure.kafka.consumer.dto.InventoryConfirmedEvent;
+import com.barofarm.order.order.infrastructure.kafka.consumer.dto.InventoryConfirmedFailEvent;
 import com.barofarm.order.order.infrastructure.kafka.producer.dto.OrderConfirmedEvent;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -44,10 +45,14 @@ public class InventoryConfirmedConsumer {
     @Transactional
     public void handle(InventoryConfirmedEvent event) {
         UUID orderId = event.orderId();
-        Order order = orderRepository.findById(orderId)
+        Order order = orderRepository.findByIdForUpdate(orderId)
             .orElseThrow(() -> new CustomException(ORDER_NOT_FOUND));
 
         if (order.getStatus() != OrderStatus.AWAITING_PAYMENT) {
+            if (order.getStatus() == OrderStatus.EXPIRATION_PENDING
+                || order.getStatus() == OrderStatus.EXPIRED) {
+                enqueueRefund(order);
+            }
             return;
         }
 
@@ -65,6 +70,18 @@ public class InventoryConfirmedConsumer {
                 payload
             );
             orderOutboxEventRepository.save(outbox);
+        } catch (JsonProcessingException e) {
+            throw new CustomException(OrderErrorCode.OUTBOX_SERIALIZATION_FAILED);
+        }
+    }
+
+    private void enqueueRefund(Order order) {
+        try {
+            String payload = objectMapper.writeValueAsString(
+                new InventoryConfirmedFailEvent(order.getId(), order.getTotalAmount()));
+            orderOutboxEventRepository.save(OrderOutboxEvent.pending(
+                "ORDER", order.getId().toString(), "inventory-confirmed-fail",
+                order.getId().toString(), payload));
         } catch (JsonProcessingException e) {
             throw new CustomException(OrderErrorCode.OUTBOX_SERIALIZATION_FAILED);
         }
