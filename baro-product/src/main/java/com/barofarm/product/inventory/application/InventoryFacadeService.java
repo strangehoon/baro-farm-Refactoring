@@ -10,7 +10,6 @@ import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.stereotype.Component;
-import org.springframework.transaction.annotation.Transactional;
 
 @Component
 @RequiredArgsConstructor
@@ -20,7 +19,6 @@ public class InventoryFacadeService {
 
     private final InventoryService inventoryService;
 
-    @Transactional
     public void confirmForPaymentSaga(UUID orderId) {
         try {
             confirmInventory(InventoryConfirmCommand.of(orderId));
