@@ -126,6 +126,10 @@ public class Order extends BaseEntity {
         this.status = OrderStatus.AWAITING_PAYMENT;
     }
 
+    public void markCancelFailed() {
+        this.status = OrderStatus.CANCEL_FAILED;
+    }
+
     public void markCancelPending() {
         this.status = OrderStatus.CANCEL_PENDING;
     }

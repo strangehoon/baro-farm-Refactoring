@@ -15,6 +15,7 @@ public enum OrderStatus {
 
     // 주문 취소 진행 중
     CANCEL_PENDING,
+    CANCEL_FAILED,
 
     // 주문 취소 완료
     CANCELED,

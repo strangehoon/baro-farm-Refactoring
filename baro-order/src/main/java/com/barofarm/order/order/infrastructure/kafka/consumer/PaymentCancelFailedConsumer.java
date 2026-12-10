@@ -41,11 +41,11 @@ public class PaymentCancelFailedConsumer {
         Order order = orderRepository.findById(orderId)
             .orElseThrow(() -> new CustomException(OrderErrorCode.ORDER_NOT_FOUND));
 
-        if (order.getStatus() == OrderStatus.CANCELED || order.getStatus() == OrderStatus.FAILED) {
+        if (order.getStatus() != OrderStatus.CANCEL_PENDING) {
             return;
         }
 
-        order.markFailed();
+        order.markCancelFailed();
 
         log.warn(
             "Payment cancel failed. orderId={}, amount={}, reason={}",

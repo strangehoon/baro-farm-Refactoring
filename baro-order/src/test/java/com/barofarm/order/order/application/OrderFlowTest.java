@@ -15,6 +15,8 @@ import com.barofarm.order.order.infrastructure.kafka.consumer.InventoryCanceledC
 import com.barofarm.order.order.infrastructure.kafka.consumer.InventoryConfirmedConsumer;
 import com.barofarm.order.order.infrastructure.kafka.consumer.dto.InventoryCanceledEvent;
 import com.barofarm.order.order.infrastructure.kafka.consumer.dto.InventoryConfirmedEvent;
+import com.barofarm.order.order.infrastructure.kafka.consumer.PaymentCancelFailedConsumer;
+import com.barofarm.order.order.infrastructure.kafka.consumer.dto.PaymentCancelFailedEvent;
 import com.barofarm.order.order.infrastructure.rest.InventoryClient;
 import java.util.List;
 import java.util.UUID;
@@ -38,7 +40,8 @@ import org.springframework.transaction.annotation.Transactional;
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
 @ImportAutoConfiguration(JacksonAutoConfiguration.class)
 @Import({OrderOrchestrator.class, OrderService.class, OrderRepositoryAdapter.class, OrderItemRepositoryAdapter.class,
-    OrderOutboxEventRepositoryAdapter.class, InventoryConfirmedConsumer.class, InventoryCanceledConsumer.class})
+    OrderOutboxEventRepositoryAdapter.class, InventoryConfirmedConsumer.class, InventoryCanceledConsumer.class,
+    PaymentCancelFailedConsumer.class})
 @Transactional(propagation = Propagation.NOT_SUPPORTED)
 class OrderFlowTest {
     @Autowired private OrderOrchestrator checkout;
@@ -47,6 +50,7 @@ class OrderFlowTest {
     @Autowired private OrderOutboxEventJpaRepository outbox;
     @Autowired private InventoryConfirmedConsumer confirmed;
     @Autowired private InventoryCanceledConsumer canceled;
+    @Autowired private PaymentCancelFailedConsumer cancelFailed;
     @MockitoBean private InventoryClient inventory;
 
     private final UUID buyer = UUID.randomUUID();
@@ -76,6 +80,19 @@ class OrderFlowTest {
     @Nested
     @DisplayName("주문 취소와 만료")
     class Cancellation {
+        @Test
+        @DisplayName("환불 거절 이벤트를 받으면 주문을 취소 실패로 기록한다")
+        void rejectCancellation() {
+            UUID id = place(1).orderId();
+            confirmed.handle(new InventoryConfirmedEvent(id, 3000L));
+            service.cancelOrder(buyer, id);
+
+            cancelFailed.handle(new PaymentCancelFailedEvent(id, 3000L, "환불 거절"));
+
+            assertThat(status(id)).isEqualTo(OrderStatus.CANCEL_FAILED);
+            assertThat(outbox.findAll()).extracting(OrderOutboxEvent::getTopic).doesNotContain("order-canceled");
+        }
+
         @Test
         @DisplayName("결제 대기 만료 후 재고 확정이 늦게 도착하면 주문 만료를 유지하고 환불을 요청한다")
         void refundLateConfirmation() {

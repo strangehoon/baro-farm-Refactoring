@@ -248,7 +248,8 @@ describe('API individual Toss payment flow', () => {
     fireEvent.click(cancelButton)
 
     expect(await screen.findByRole('status')).toHaveTextContent('취소 요청을 접수했습니다')
-    await waitFor(() => expect(screen.getAllByText('취소 처리 중')).toHaveLength(2))
+    expect(await screen.findByText('취소 처리 중')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '취소' })).not.toBeInTheDocument()
   })
 
   it('shows cancellation errors in a separate browser alert', async () => {
