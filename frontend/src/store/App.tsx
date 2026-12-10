@@ -160,6 +160,10 @@ export default function App() {
           inventoryId: inventory.inventoryId, sellerId: product.sellerId, quantity, unitPrice: product.price,
         })),
       })
+      if (order.status !== 'AWAITING_PAYMENT') {
+        setNotice(order.status === 'PENDING' ? '주문 접수 중입니다. 잠시 후 다시 확인해 주세요.' : orderStatusLabel(order.status))
+        return
+      }
       await payment.requestPayment({
         method: 'CARD',
         amount: { currency: 'KRW', value: order.totalAmount },

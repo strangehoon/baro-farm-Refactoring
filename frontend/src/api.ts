@@ -21,10 +21,30 @@ export function fetchProducts() {
   return request<Product[]>(`${productApi}/api/v1/products`)
 }
 
-export function createOrder(userId: string, body: unknown) {
-  return request<Order>(`${orderApi}/api/v1/orders`, {
-    method: 'POST', headers: userHeaders(userId), body: JSON.stringify(body),
-  })
+export async function createOrder(userId: string, body: unknown) {
+  const json = JSON.stringify(body)
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(json))
+  const fingerprint = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('')
+  const storageKey = `order-attempt:${userId}`
+  const [savedFingerprint, savedKey, savedOrderId] = (sessionStorage.getItem(storageKey) ?? '').split(':')
+  const sameAttempt = savedFingerprint === fingerprint && !!savedKey
+  const key = sameAttempt ? savedKey : crypto.randomUUID()
+  const attempt = `${fingerprint}:${key}`
+  if (!sameAttempt) sessionStorage.setItem(storageKey, attempt)
+
+  const order = sameAttempt && savedOrderId
+    ? await fetchOrder(userId, savedOrderId)
+    : await request<Order>(`${orderApi}/api/v1/orders`, {
+      method: 'POST', headers: { ...userHeaders(userId), 'Idempotency-Key': key }, body: json,
+    })
+  const current = sessionStorage.getItem(storageKey)
+  if (current !== attempt && current !== `${attempt}:${order.orderId}`) return order
+  if (order.status === 'PENDING' || order.status === 'AWAITING_PAYMENT') {
+    sessionStorage.setItem(storageKey, `${attempt}:${order.orderId}`)
+  } else {
+    sessionStorage.removeItem(storageKey)
+  }
+  return order
 }
 
 export function fetchOrders(userId: string) {
@@ -43,9 +63,14 @@ export function cancelOrder(userId: string, orderId: string) {
   })
 }
 
-export function confirmPayment(userId: string, paymentKey: string, orderId: string, amount: number) {
-  return request<PaymentConfirmation>(`${paymentApi}/api/v1/payments/toss/confirm`, {
+export async function confirmPayment(userId: string, paymentKey: string, orderId: string, amount: number) {
+  const result = await request<PaymentConfirmation>(`${paymentApi}/api/v1/payments/toss/confirm`, {
     method: 'POST', headers: userHeaders(userId),
     body: JSON.stringify({ paymentKey, orderId, amount }),
   })
+  if (result.status === 'CONFIRMED' || result.status === 'FAILED' || result.status === 'REFUNDED') {
+    const storageKey = `order-attempt:${userId}`
+    if (sessionStorage.getItem(storageKey)?.split(':')[2] === orderId) sessionStorage.removeItem(storageKey)
+  }
+  return result
 }

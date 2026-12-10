@@ -1,5 +1,5 @@
-import { afterEach, describe, expect, it, vi } from 'vitest'
-import { fetchProducts } from './api'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { createOrder, fetchProducts } from './api'
 
 describe('fetchProducts', () => {
   afterEach(() => vi.unstubAllGlobals())
@@ -22,4 +22,37 @@ describe('fetchProducts', () => {
 
     await expect(fetchProducts()).rejects.toThrow('상품 조회 실패')
   })
+})
+
+describe('결제창 재진입', () => {
+  const user = 'buyer'
+  const cart = { quantity: 1 }
+  const fetchMock = vi.fn<typeof fetch>()
+  function reply(data: unknown) {
+    return Response.json({ status: 200, data })
+  }
+  beforeEach(async () => {
+    sessionStorage.clear()
+    fetchMock.mockReset()
+    vi.stubGlobal('fetch', fetchMock)
+    const { webcrypto } = await vi.importActual<{ webcrypto: Crypto }>('node:crypto')
+    vi.stubGlobal('crypto', webcrypto)
+  })
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('같은 구매는 기존 주문을 조회하고 만료 후 다음 클릭에서 새 주문을 만든다', async () => {
+    const order = { orderId: 'A', status: 'AWAITING_PAYMENT' }
+    fetchMock.mockResolvedValueOnce(reply(order)).mockResolvedValueOnce(reply(order))
+      .mockResolvedValueOnce(reply({ ...order, status: 'EXPIRED' }))
+      .mockResolvedValueOnce(reply({ ...order, orderId: 'B' }))
+    expect((await createOrder(user, cart)).orderId).toBe('A')
+    expect((await createOrder(user, cart)).orderId).toBe('A')
+    expect((await createOrder(user, cart)).status).toBe('EXPIRED')
+    expect((await createOrder(user, cart)).orderId).toBe('B')
+    expect(fetchMock.mock.calls.map(([, options]) => options?.method ?? 'GET'))
+      .toEqual(['POST', 'GET', 'GET', 'POST'])
+    expect(fetchMock.mock.calls[1][0]).toMatch(/\/orders\/A$/)
+    expect(fetchMock.mock.calls[3][1]?.headers).not.toEqual(fetchMock.mock.calls[0][1]?.headers)
+  })
+
 })

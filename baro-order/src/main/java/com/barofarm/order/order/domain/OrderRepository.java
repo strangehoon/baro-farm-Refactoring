@@ -11,6 +11,8 @@ public interface OrderRepository {
 
     Order save(Order order);
     Optional<Order> findById(UUID id);
+    java.util.Optional<Order> findByUserIdAndRequestKey(UUID userId, UUID requestKey);
+    Optional<Order> findByIdForUpdate(UUID id);
     Page<Order> findByUserIdOrderByCreatedAtDesc(UUID userId, Pageable pageable);
     List<Order> findTop100ByStatusAndCreatedAtBefore(OrderStatus status, LocalDateTime cutoff);
 }

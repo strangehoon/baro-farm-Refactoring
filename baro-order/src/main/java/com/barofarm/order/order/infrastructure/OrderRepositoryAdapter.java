@@ -19,6 +19,11 @@ public class OrderRepositoryAdapter implements OrderRepository {
     private final OrderJpaRepository orderJpaRepository;
 
     @Override
+    public Optional<Order> findByUserIdAndRequestKey(UUID userId, UUID requestKey) {
+        return orderJpaRepository.findByUserIdAndRequestKey(userId, requestKey);
+    }
+
+    @Override
     public Order save(Order order) {
         return orderJpaRepository.save(order);
     }
@@ -26,6 +31,11 @@ public class OrderRepositoryAdapter implements OrderRepository {
     @Override
     public Optional<Order> findById(UUID id) {
         return orderJpaRepository.findById(id);
+    }
+
+    @Override
+    public Optional<Order> findByIdForUpdate(UUID id) {
+        return orderJpaRepository.findByIdForUpdate(id);
     }
 
     @Override

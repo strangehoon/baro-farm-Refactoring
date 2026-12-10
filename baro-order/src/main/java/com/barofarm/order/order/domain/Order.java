@@ -22,7 +22,8 @@ import lombok.NoArgsConstructor;
 @Entity
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
-@Table(name = "orders")
+@Table(name = "orders", uniqueConstraints = @jakarta.persistence.UniqueConstraint(
+    name = "uk_order_user_request", columnNames = {"user_id", "request_key"}))
 public class Order extends BaseEntity {
 
     @Id
@@ -38,6 +39,17 @@ public class Order extends BaseEntity {
 
     @Column(name = "user_id", columnDefinition = "BINARY(16)")
     private UUID userId;
+
+    @Column(name = "request_key", columnDefinition = "BINARY(16)")
+    private UUID requestKey;
+
+    @Column(length = 64)
+    private String requestHash;
+
+    public void identifyRequest(UUID key, String hash) {
+        this.requestKey = key;
+        this.requestHash = hash;
+    }
 
     @Embedded
     private Address address;
