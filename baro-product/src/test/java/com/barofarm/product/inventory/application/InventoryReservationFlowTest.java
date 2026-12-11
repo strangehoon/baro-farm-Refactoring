@@ -1,0 +1,120 @@
+package com.barofarm.product.inventory.application;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import com.barofarm.exception.CustomException;
+import com.barofarm.product.config.ProductPersistenceConfig;
+import com.barofarm.product.inventory.application.dto.request.InventoryReserveCommand;
+import com.barofarm.product.inventory.domain.Inventory;
+import com.barofarm.product.inventory.domain.InventoryOutboxEvent;
+import com.barofarm.product.inventory.domain.InventoryReservation;
+import com.barofarm.product.inventory.domain.InventoryReservationStatus;
+import com.barofarm.product.inventory.exception.InventoryErrorCode;
+import com.barofarm.product.inventory.infrastructure.InventoryJpaRepository;
+import com.barofarm.product.inventory.infrastructure.InventoryOutboxEventJpaRepository;
+import com.barofarm.product.inventory.infrastructure.InventoryOutboxEventRepositoryAdapter;
+import com.barofarm.product.inventory.infrastructure.InventoryRepositoryAdapter;
+import com.barofarm.product.inventory.infrastructure.InventoryReservationJpaRepository;
+import com.barofarm.product.inventory.infrastructure.InventoryReservationRepositoryAdapter;
+import com.barofarm.product.inventory.infrastructure.kafka.consumer.PaymentCancelRequestedConsumer;
+import com.barofarm.product.inventory.infrastructure.kafka.consumer.PaymentConfirmedConsumer;
+import com.barofarm.product.inventory.infrastructure.kafka.consumer.dto.PaymentCanceledEvent;
+import com.barofarm.product.inventory.infrastructure.kafka.consumer.dto.PaymentConfirmedEvent;
+import java.util.List;
+import java.util.UUID;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Nested;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.autoconfigure.ImportAutoConfiguration;
+import org.springframework.boot.autoconfigure.jackson.JacksonAutoConfiguration;
+import org.springframework.boot.test.autoconfigure.jdbc.AutoConfigureTestDatabase;
+import org.springframework.boot.test.autoconfigure.orm.jpa.DataJpaTest;
+import org.springframework.context.annotation.Import;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
+
+@DataJpaTest(properties = {
+    "spring.datasource.url=jdbc:tc:mysql:8.0:///baro_inventory_test",
+    "spring.datasource.driver-class-name=org.testcontainers.jdbc.ContainerDatabaseDriver",
+    "spring.jpa.hibernate.ddl-auto=create-drop"
+})
+@ActiveProfiles("test")
+@AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
+@ImportAutoConfiguration(JacksonAutoConfiguration.class)
+@Import({ProductPersistenceConfig.class, InventoryFacadeService.class, InventoryService.class,
+    InventoryRepositoryAdapter.class, InventoryReservationRepositoryAdapter.class,
+    InventoryOutboxEventRepositoryAdapter.class, PaymentConfirmedConsumer.class, PaymentCancelRequestedConsumer.class})
+@Transactional(propagation = Propagation.NOT_SUPPORTED)
+class InventoryReservationFlowTest {
+    @Autowired private InventoryService inventoryService;
+    @Autowired private InventoryJpaRepository inventories;
+    @Autowired private InventoryReservationJpaRepository reservations;
+    @Autowired private InventoryOutboxEventJpaRepository outbox;
+    @Autowired private PaymentConfirmedConsumer confirmed;
+    @Autowired private PaymentCancelRequestedConsumer canceled;
+
+    private final UUID orderId = UUID.randomUUID();
+
+    @AfterEach
+    void cleanDatabase() {
+        outbox.deleteAllInBatch();
+        reservations.deleteAllInBatch();
+        inventories.deleteAllInBatch();
+    }
+
+    private InventoryReserveCommand.Item line(Inventory inventory, long quantity) {
+        return new InventoryReserveCommand.Item(inventory.getProductId(), inventory.getId(), quantity);
+    }
+
+    private void assertStock(Inventory inventory, long total, long reserved) {
+        Inventory stored = inventories.findById(inventory.getId()).orElseThrow();
+        assertThat(stored.getQuantity()).isEqualTo(total);
+        assertThat(stored.getReservedQuantity()).isEqualTo(reserved);
+    }
+
+    @Nested
+    @DisplayName("재고 예약과 확정")
+    class Reservation {
+        @Test
+        @DisplayName("마지막 한 개를 중복 예약해도 한 건만 생기며 승인 후 차감하고 환불 후 복원한다")
+        void reserveConfirmAndRestoreLastItem() {
+            Inventory stock = inventories.save(Inventory.of(UUID.randomUUID(), 1L, 1));
+            InventoryReserveCommand command = new InventoryReserveCommand(orderId, List.of(line(stock, 1)));
+
+            inventoryService.reserveInventory(command);
+            inventoryService.reserveInventory(command);
+            assertStock(stock, 1, 1);
+            assertThat(reservations.findAllByOrderId(orderId)).hasSize(1);
+
+            confirmed.handle(new PaymentConfirmedEvent(orderId, 3000L));
+            assertStock(stock, 0, 0);
+            canceled.handle(new PaymentCanceledEvent(orderId, 3000L));
+
+            assertStock(stock, 1, 0);
+            assertThat(reservations.findAllByOrderId(orderId))
+                .extracting(InventoryReservation::getInventoryReservationStatus)
+                .containsExactly(InventoryReservationStatus.CANCELED);
+            assertThat(outbox.findAll()).extracting(InventoryOutboxEvent::getTopic)
+                .containsExactlyInAnyOrder("inventory-confirmed", "inventory-canceled");
+        }
+
+        @Test
+        @DisplayName("두 번째 상품의 수량이 부족하면 첫 번째 상품의 예약도 롤백된다")
+        void rollBackAllItemsWhenOneIsShort() {
+            Inventory first = inventories.save(Inventory.of(UUID.randomUUID(), 2L, 1));
+            Inventory second = inventories.save(Inventory.of(UUID.randomUUID(), 1L, 1));
+            InventoryReserveCommand command = new InventoryReserveCommand(orderId, List.of(line(first, 1), line(second, 2)));
+
+            assertThatThrownBy(() -> inventoryService.reserveInventory(command))
+                .isInstanceOfSatisfying(CustomException.class,
+                    e -> assertThat(e.getErrorCode()).isEqualTo(InventoryErrorCode.INSUFFICIENT_STOCK));
+            assertStock(first, 2, 0);
+            assertStock(second, 1, 0);
+            assertThat(reservations.findAllByOrderId(orderId)).isEmpty();
+        }
+    }
+}
