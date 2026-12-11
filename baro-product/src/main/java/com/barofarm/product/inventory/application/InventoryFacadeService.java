@@ -23,6 +23,9 @@ public class InventoryFacadeService {
         try {
             confirmInventory(InventoryConfirmCommand.of(orderId));
         } catch (CustomException e) {
+            if (e.getErrorCode() == RESERVATION_RETRY_EXCEEDED) {
+                throw e;
+            }
             cancelInventory(InventoryCancelCommand.of(orderId));
             throw e;
         }

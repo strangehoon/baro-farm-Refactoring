@@ -57,6 +57,9 @@ public class PaymentConfirmedConsumer {
                 )
             );
         } catch (CustomException customException) {
+            if (customException.getErrorCode() == InventoryErrorCode.RESERVATION_RETRY_EXCEEDED) {
+                throw customException;
+            }
             try {
                 String payload =
                     objectMapper.writeValueAsString(InventoryConfirmedFailEvent.from(event));
