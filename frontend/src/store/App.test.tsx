@@ -73,7 +73,7 @@ describe('API individual Toss payment flow', () => {
     const toss = await import('@tosspayments/tosspayments-sdk')
     vi.mocked(api.fetchProducts).mockResolvedValue(productFixture())
     vi.mocked(api.createOrder).mockResolvedValue({
-      orderId: 'order-1', totalAmount: 5100, status: 'AWAITING_PAYMENT', items: [],
+        orderId: 'order-1', totalAmount: 5100, status: 'AWAITING_PAYMENT', items: [],
     })
     const payment = { requestPayment: vi.fn().mockResolvedValue(undefined) }
     vi.mocked(toss.loadTossPayments).mockResolvedValue({
@@ -158,7 +158,7 @@ describe('API individual Toss payment flow', () => {
     const alert = vi.spyOn(window, 'alert').mockImplementation(() => {})
     vi.mocked(api.fetchProducts).mockResolvedValue(productFixture())
     vi.mocked(api.createOrder).mockResolvedValue({
-      orderId: 'order-1', totalAmount: 5000, status: 'AWAITING_PAYMENT', items: [],
+        orderId: 'order-1', totalAmount: 5000, status: 'AWAITING_PAYMENT', items: [],
     })
     vi.mocked(toss.loadTossPayments).mockResolvedValue({
       payment: vi.fn(() => ({ requestPayment: vi.fn().mockRejectedValue(new Error('Toss request failed')) })),
