@@ -10,7 +10,6 @@ import org.springframework.http.HttpStatus;
 public enum PaymentErrorCode implements BaseErrorCode {
 
     INVALID_SECRET_KEY(HttpStatus.UNAUTHORIZED, "유효한 Toss Secret Key가 설정되어 있지 않습니다."),
-    PAYMENT_NOT_FOUND(HttpStatus.NOT_FOUND, "결제를 찾을 수 없습니다."),
     OUTBOX_SERIALIZATION_FAILED(HttpStatus.INTERNAL_SERVER_ERROR, "결제 이벤트 직렬화에 실패했습니다."),
     ORDER_NOT_CANCELABLE_STATUS(HttpStatus.CONFLICT, "현재 주문 상태에서는 취소할 수 없습니다."),
     TOSS_PAYMENT_INVALID_REQUEST(HttpStatus.BAD_REQUEST, "결제 요청 값이 올바르지 않습니다."),
