@@ -2,6 +2,7 @@ package com.barofarm.payment.payment.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -23,6 +24,7 @@ import com.barofarm.payment.payment.infrastructure.rest.dto.TossPaymentResponse;
 import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -45,11 +47,12 @@ import org.springframework.transaction.annotation.Transactional;
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
 @ImportAutoConfiguration(JacksonAutoConfiguration.class)
 @Import({PaymentPersistenceConfig.class, PaymentOrchestrator.class, PaymentTransactionService.class,
-    PaymentRepositoryAdapter.class, PaymentOutboxEventRepositoryAdapter.class})
+    RefundTransactionService.class, PaymentRepositoryAdapter.class, PaymentOutboxEventRepositoryAdapter.class})
 @Transactional(propagation = Propagation.NOT_SUPPORTED)
 class PaymentFlowTest {
     @Autowired private PaymentOrchestrator checkout;
     @Autowired private PaymentTransactionService transactions;
+    @Autowired private RefundTransactionService refundTransactions;
     @Autowired private PaymentJpaRepository payments;
     @Autowired private PaymentOutboxEventJpaRepository outbox;
     @Autowired private JdbcTemplate jdbc;
@@ -59,6 +62,13 @@ class PaymentFlowTest {
     private final UUID orderId = UUID.randomUUID();
     private final String key = UUID.randomUUID().toString();
     private final TossPaymentConfirmCommand command = new TossPaymentConfirmCommand(key, orderId.toString(), 3000L);
+    private RefundOrchestrator refunds;
+
+    @BeforeEach
+    void setUp() {
+        // 스케줄러의 실행 시점은 각 테스트에서 직접 제어한다.
+        refunds = new RefundOrchestrator(refundTransactions, toss);
+    }
 
     @AfterEach
     void cleanDatabase() {
@@ -131,6 +141,72 @@ class PaymentFlowTest {
             } else {
                 assertTopics();
             }
+        }
+    }
+
+    @Nested
+    @DisplayName("결제 환불과 복구")
+    class Refund {
+        @Test
+        @DisplayName("중복 취소 요청에도 한 번만 환불하고 취소 이벤트 한 건을 저장한다")
+        void refundOnce() {
+            approve();
+            when(toss.refund(any())).thenReturn(response("CANCELED"));
+
+            refunds.refund(orderId, true);
+            refunds.refund(orderId, true);
+
+            assertThat(storedPayment().getStatus()).isEqualTo(PaymentStatus.REFUNDED);
+            assertThat(storedPayment().getRefundState()).isEqualTo("SUCCEEDED");
+            assertTopics("payment-confirmed", "payment-canceled");
+            verify(toss).refund(any());
+        }
+
+        @Test
+        @DisplayName("재고 확정 실패 보상은 결제를 환불하고 사용자 취소 완료 이벤트는 발행하지 않는다")
+        void compensateInventoryFailure() {
+            approve();
+            when(toss.refund(any())).thenReturn(response("CANCELED"));
+
+            refunds.refund(orderId, false);
+
+            assertThat(storedPayment().getStatus()).isEqualTo(PaymentStatus.REFUNDED);
+            assertThat(storedPayment().getRefundState()).isEqualTo("SUCCEEDED");
+            assertTopics("payment-confirmed");
+        }
+
+        @Test
+        @DisplayName("환불 거절 후 여전히 승인 상태이면 결제를 유지하고 취소 실패 이벤트를 저장한다")
+        void denyRefund() {
+            approve();
+            when(toss.refund(any())).thenThrow(new CustomException(PaymentErrorCode.TOSS_PAYMENT_CANCEL_FAILED));
+            when(toss.findPayment(key)).thenReturn(response("DONE"));
+
+            refunds.refund(orderId, true);
+
+            assertThat(storedPayment().getStatus()).isEqualTo(PaymentStatus.CONFIRMED);
+            assertThat(storedPayment().getRefundState()).isEqualTo("FAILED");
+            assertTopics("payment-confirmed", "payment-cancel-failed");
+        }
+
+        @Test
+        @DisplayName("환불 응답이 끊겨도 복구 시 이미 취소됐다면 토스 환불을 다시 요청하지 않는다")
+        void recoverLostRefundResponse() {
+            approve();
+            when(toss.refund(any())).thenThrow(new IllegalStateException("환불 응답 유실"));
+            when(toss.findPayment(key)).thenReturn(response("CANCELED"));
+            refunds.refund(orderId, true);
+            assertThat(storedPayment().getRefundState()).isEqualTo("PENDING");
+            assertTopics("payment-confirmed");
+            jdbc.update("update payment set refund_recovery_at = date_sub(now(), interval 1 minute)"
+                + " where payment_key = ?", key);
+
+            refunds.recover();
+
+            assertThat(storedPayment().getStatus()).isEqualTo(PaymentStatus.REFUNDED);
+            assertThat(storedPayment().getRefundState()).isEqualTo("SUCCEEDED");
+            assertTopics("payment-confirmed", "payment-canceled");
+            verify(toss).refund(any());
         }
     }
 }
