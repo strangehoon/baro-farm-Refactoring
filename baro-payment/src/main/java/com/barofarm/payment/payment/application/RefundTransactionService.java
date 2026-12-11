@@ -36,10 +36,7 @@ public class RefundTransactionService {
         if (!"NONE".equals(p.getRefundState()) || p.getStatus() != PaymentStatus.CONFIRMED) {
             return p;
         }
-        p.requestRefund(orderCancel);
-        if ("PENDING".equals(p.getRefundState())) {
-            p.scheduleRefundRecovery(LocalDateTime.now().plusSeconds(recoveryAgeSeconds));
-        }
+        p.requestRefund(orderCancel, LocalDateTime.now().plusSeconds(recoveryAgeSeconds));
         return p;
     }
 

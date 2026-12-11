@@ -98,22 +98,18 @@ public class Payment extends BaseEntity {
     @Column(name = "refund_recovery_at")
     private LocalDateTime refundRecoveryAt;
 
-    public void requestRefund(boolean orderCancel) {
+    public void requestRefund(boolean orderCancel, LocalDateTime recoveryAt) {
         if ("NONE".equals(refundState) && status == PaymentStatus.CONFIRMED) {
             orderCancelRequested = orderCancel;
             refundState = "PENDING";
             refundReason = (orderCancel ? "Order canceled: " : "Inventory confirmation failed for order ") + orderId;
-            refundRecoveryAt = LocalDateTime.now().plusSeconds(300);
+            refundRecoveryAt = recoveryAt;
         }
     }
 
     public void deferRefund(boolean uncertain) {
         refundUncertain |= uncertain;
         refundRecoveryAt = LocalDateTime.now().plusSeconds(10);
-    }
-
-    public void scheduleRefundRecovery(LocalDateTime at) {
-        refundRecoveryAt = at;
     }
 
     public void completeRefund() {
