@@ -23,6 +23,7 @@ spring:
       properties:
         spring.json.use.type.headers: false
     producer:
+      retries: 3
       value-serializer: org.apache.kafka.common.serialization.StringSerializer
 
 payment:
