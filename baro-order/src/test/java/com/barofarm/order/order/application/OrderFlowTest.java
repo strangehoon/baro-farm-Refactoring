@@ -1,11 +1,18 @@
 package com.barofarm.order.order.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.verify;
 
+import com.barofarm.exception.CustomException;
 import com.barofarm.order.order.application.dto.request.OrderCreateCommand;
 import com.barofarm.order.order.application.dto.response.OrderCreateInfo;
+import com.barofarm.order.order.domain.Order;
 import com.barofarm.order.order.domain.OrderOutboxEvent;
 import com.barofarm.order.order.domain.OrderStatus;
+import com.barofarm.order.order.exception.OrderErrorCode;
 import com.barofarm.order.order.infrastructure.OrderItemRepositoryAdapter;
 import com.barofarm.order.order.infrastructure.OrderJpaRepository;
 import com.barofarm.order.order.infrastructure.OrderOutboxEventJpaRepository;
@@ -13,11 +20,12 @@ import com.barofarm.order.order.infrastructure.OrderOutboxEventRepositoryAdapter
 import com.barofarm.order.order.infrastructure.OrderRepositoryAdapter;
 import com.barofarm.order.order.infrastructure.kafka.consumer.InventoryCanceledConsumer;
 import com.barofarm.order.order.infrastructure.kafka.consumer.InventoryConfirmedConsumer;
+import com.barofarm.order.order.infrastructure.kafka.consumer.PaymentCancelFailedConsumer;
 import com.barofarm.order.order.infrastructure.kafka.consumer.dto.InventoryCanceledEvent;
 import com.barofarm.order.order.infrastructure.kafka.consumer.dto.InventoryConfirmedEvent;
-import com.barofarm.order.order.infrastructure.kafka.consumer.PaymentCancelFailedConsumer;
 import com.barofarm.order.order.infrastructure.kafka.consumer.dto.PaymentCancelFailedEvent;
 import com.barofarm.order.order.infrastructure.rest.InventoryClient;
+import com.barofarm.order.order.infrastructure.rest.dto.InventoryReserveRequest;
 import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
@@ -78,8 +86,91 @@ class OrderFlowTest {
     }
 
     @Nested
+    @DisplayName("주문 생성과 재고 예약")
+    class Creation {
+        @Test
+        @DisplayName("동일 요청을 다시 받으면 같은 결제 대기 주문을 반환하고 한 번만 예약한다")
+        void reuseAwaitingOrder() {
+            OrderCreateInfo first = place(1);
+            OrderCreateInfo repeated = place(1);
+
+            assertThat(repeated.orderId()).isEqualTo(first.orderId());
+            assertThat(repeated.totalAmount()).isEqualTo(3000L);
+            assertThat(status(first.orderId())).isEqualTo(OrderStatus.AWAITING_PAYMENT);
+            assertThat(orders.count()).isOne();
+            verify(inventory).reserveInventory(new InventoryReserveRequest(first.orderId(),
+                List.of(new InventoryReserveRequest.Item(productId, inventoryId, 1L))));
+        }
+
+        @Test
+        @DisplayName("같은 요청 키의 수량이 바뀌면 충돌로 거절한다")
+        void rejectChangedOrder() {
+            place(1);
+            assertThatThrownBy(() -> place(2)).isInstanceOfSatisfying(CustomException.class,
+                e -> assertThat(e.getErrorCode()).isEqualTo(OrderErrorCode.ORDER_REQUEST_CONFLICT));
+            assertThat(orders.count()).isOne();
+        }
+
+        @Test
+        @DisplayName("예약 응답이 끊기면 주문 실패와 예약 해제 요청이 DB에 남는다")
+        void compensateReservationFailure() {
+            IllegalStateException failure = new IllegalStateException("재고 응답 유실");
+            doThrow(failure).when(inventory).reserveInventory(any());
+
+            assertThatThrownBy(() -> place(1)).isSameAs(failure);
+            Order order = orders.findByUserIdAndRequestKey(buyer, requestKey).orElseThrow();
+            assertThat(order.getStatus()).isEqualTo(OrderStatus.FAILED);
+            assertThat(outbox.findAll()).singleElement().satisfies(event -> {
+                assertThat(event.getTopic()).isEqualTo("inventory-cancel-requested");
+                assertThat(event.getCorrelationId()).isEqualTo(order.getId().toString());
+            });
+        }
+    }
+
+    @Nested
     @DisplayName("주문 취소와 만료")
     class Cancellation {
+        @Test
+        @DisplayName("결제 대기 주문은 취소할 수 없고 환불 요청도 만들지 않는다")
+        void rejectUnpaidCancellation() {
+            UUID id = place(1).orderId();
+
+            assertThatThrownBy(() -> service.cancelOrder(buyer, id)).isInstanceOfSatisfying(CustomException.class,
+                e -> assertThat(e.getErrorCode()).isEqualTo(OrderErrorCode.ORDER_NOT_CANCELABLE_STATUS));
+            assertThat(status(id)).isEqualTo(OrderStatus.AWAITING_PAYMENT);
+            assertThat(outbox.count()).isZero();
+        }
+
+        @Test
+        @DisplayName("다른 사용자가 취소를 요청하면 확정 주문의 상태를 유지한다")
+        void rejectOtherBuyer() {
+            UUID id = place(1).orderId();
+            confirmed.handle(new InventoryConfirmedEvent(id, 3000L));
+
+            assertThatThrownBy(() -> service.cancelOrder(UUID.randomUUID(), id))
+                .isInstanceOfSatisfying(CustomException.class,
+                    e -> assertThat(e.getErrorCode()).isEqualTo(OrderErrorCode.ORDER_ACCESS_DENIED));
+            assertThat(status(id)).isEqualTo(OrderStatus.CONFIRMED);
+            assertThat(outbox.findAll()).extracting(OrderOutboxEvent::getTopic).containsExactly("order-confirmed");
+        }
+
+        @Test
+        @DisplayName("중복 취소 요청과 재고 복원 알림에도 취소 이벤트를 한 번씩만 저장한다")
+        void cancelAfterInventoryRestored() {
+            UUID id = place(1).orderId();
+            confirmed.handle(new InventoryConfirmedEvent(id, 3000L));
+            service.cancelOrder(buyer, id);
+            service.cancelOrder(buyer, id);
+            assertThat(status(id)).isEqualTo(OrderStatus.CANCEL_PENDING);
+
+            canceled.handle(new InventoryCanceledEvent(id));
+            canceled.handle(new InventoryCanceledEvent(id));
+
+            assertThat(status(id)).isEqualTo(OrderStatus.CANCELED);
+            assertThat(outbox.findAll()).extracting(OrderOutboxEvent::getTopic)
+                .containsExactlyInAnyOrder("order-confirmed", "order-cancel-requested", "order-canceled");
+        }
+
         @Test
         @DisplayName("환불 거절 이벤트를 받으면 주문을 취소 실패로 기록한다")
         void rejectCancellation() {
