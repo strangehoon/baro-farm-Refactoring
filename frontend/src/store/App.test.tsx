@@ -211,13 +211,18 @@ describe('API individual Toss payment flow', () => {
     expect(dialog).toHaveTextContent('Apple')
   })
 
-  it('shows a Korean label for the order status in the order list', async () => {
+  it.each([
+    ['AWAITING_PAYMENT', '결제 대기'],
+    ['REFUND_PENDING', '주문 실패 · 환불 처리 중'],
+    ['REFUNDED', '주문 실패 · 환불 완료'],
+    ['REFUND_FAILED', '주문 실패 · 환불 실패'],
+  ])('shows the order status %s as %s', async (status, label) => {
     const api = await import('../api')
     vi.mocked(api.fetchProducts).mockResolvedValue([])
     vi.mocked(api.fetchOrders).mockResolvedValue({ content: [{
       orderId: 'order-awaiting-payment',
       totalAmount: 5000,
-      status: 'AWAITING_PAYMENT',
+      status,
       items: [{ productName: 'Apple', quantity: 1, unitPrice: 5000, totalPrice: 5000 }],
     }] })
     localStorage.setItem('baro-user-id', userId)
@@ -226,8 +231,8 @@ describe('API individual Toss payment flow', () => {
     render(<App />)
     fireEvent.click(screen.getByRole('button', { name: '주문 내역' }))
 
-    expect(await screen.findByText(/결제 대기/)).toBeInTheDocument()
-    expect(screen.queryByText(/AWAITING_PAYMENT/)).not.toBeInTheDocument()
+    expect(await screen.findByText(label)).toBeInTheDocument()
+    expect(screen.queryByText(status)).not.toBeInTheDocument()
   })
 
   it('shows cancellation progress after the order cancellation request is accepted', async () => {

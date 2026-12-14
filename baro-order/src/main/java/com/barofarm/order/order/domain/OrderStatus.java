@@ -13,6 +13,10 @@ public enum OrderStatus {
     // 결제/재고 확정 완료
     CONFIRMED,
 
+    REFUND_PENDING,
+    REFUNDED,
+    REFUND_FAILED,
+
     // 주문 취소 진행 중
     CANCEL_PENDING,
     CANCEL_FAILED,

@@ -1,6 +1,7 @@
 package com.barofarm.order.order.domain;
 
 import com.barofarm.entity.BaseEntity;
+import com.barofarm.event.InventoryRefundResult.Outcome;
 import com.barofarm.order.order.application.dto.request.OrderCreateCommand;
 import jakarta.persistence.CascadeType;
 import jakarta.persistence.Column;
@@ -104,6 +105,22 @@ public class Order extends BaseEntity {
 
     public void markFailed(){
         this.status = OrderStatus.FAILED;
+    }
+
+    public void markRefundPending() {
+        if (status == OrderStatus.AWAITING_PAYMENT) {
+            status = OrderStatus.REFUND_PENDING;
+        }
+    }
+
+    public void finishInventoryRefund(Outcome outcome) {
+        // 환불 결과가 재고 확정 실패 알림보다 먼저 도착할 수 있다.
+        if (status == OrderStatus.AWAITING_PAYMENT || status == OrderStatus.REFUND_PENDING) {
+            status = switch (outcome) {
+                case SUCCEEDED -> OrderStatus.REFUNDED;
+                case FAILED -> OrderStatus.REFUND_FAILED;
+            };
+        }
     }
 
     public void markExpired() {

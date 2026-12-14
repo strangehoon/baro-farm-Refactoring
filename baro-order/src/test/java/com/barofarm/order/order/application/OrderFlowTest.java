@@ -6,6 +6,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.verify;
 
+import com.barofarm.event.InventoryRefundResult;
 import com.barofarm.exception.CustomException;
 import com.barofarm.order.order.application.dto.request.OrderCreateCommand;
 import com.barofarm.order.order.application.dto.response.OrderCreateInfo;
@@ -20,9 +21,11 @@ import com.barofarm.order.order.infrastructure.OrderOutboxEventRepositoryAdapter
 import com.barofarm.order.order.infrastructure.OrderRepositoryAdapter;
 import com.barofarm.order.order.infrastructure.kafka.consumer.InventoryCanceledConsumer;
 import com.barofarm.order.order.infrastructure.kafka.consumer.InventoryConfirmedConsumer;
+import com.barofarm.order.order.infrastructure.kafka.consumer.InventoryConfirmedFailConsumer;
 import com.barofarm.order.order.infrastructure.kafka.consumer.PaymentCancelFailedConsumer;
 import com.barofarm.order.order.infrastructure.kafka.consumer.dto.InventoryCanceledEvent;
 import com.barofarm.order.order.infrastructure.kafka.consumer.dto.InventoryConfirmedEvent;
+import com.barofarm.order.order.infrastructure.kafka.consumer.dto.InventoryConfirmedFailEvent;
 import com.barofarm.order.order.infrastructure.kafka.consumer.dto.PaymentCancelFailedEvent;
 import com.barofarm.order.order.infrastructure.rest.InventoryClient;
 import com.barofarm.order.order.infrastructure.rest.dto.InventoryReserveRequest;
@@ -49,7 +52,7 @@ import org.springframework.transaction.annotation.Transactional;
 @ImportAutoConfiguration(JacksonAutoConfiguration.class)
 @Import({OrderOrchestrator.class, OrderService.class, OrderRepositoryAdapter.class, OrderItemRepositoryAdapter.class,
     OrderOutboxEventRepositoryAdapter.class, InventoryConfirmedConsumer.class, InventoryCanceledConsumer.class,
-    PaymentCancelFailedConsumer.class})
+    InventoryConfirmedFailConsumer.class, PaymentCancelFailedConsumer.class})
 @Transactional(propagation = Propagation.NOT_SUPPORTED)
 class OrderFlowTest {
     @Autowired private OrderOrchestrator checkout;
@@ -58,6 +61,7 @@ class OrderFlowTest {
     @Autowired private OrderOutboxEventJpaRepository outbox;
     @Autowired private InventoryConfirmedConsumer confirmed;
     @Autowired private InventoryCanceledConsumer canceled;
+    @Autowired private InventoryConfirmedFailConsumer inventoryFailure;
     @Autowired private PaymentCancelFailedConsumer cancelFailed;
     @MockitoBean private InventoryClient inventory;
 
@@ -124,6 +128,34 @@ class OrderFlowTest {
                 assertThat(event.getTopic()).isEqualTo("inventory-cancel-requested");
                 assertThat(event.getCorrelationId()).isEqualTo(order.getId().toString());
             });
+        }
+    }
+
+    @Nested
+    @DisplayName("재고 확정 실패 후 환불")
+    class InventoryRefund {
+        @Test
+        @DisplayName("재고 실패 후 환불이 거절되면 환불 대기에서 환불 실패로 전이한다")
+        void recordRefundFailure() {
+            UUID id = place(1).orderId();
+            inventoryFailure.handle(new InventoryConfirmedFailEvent(id, 3000L));
+            assertThat(status(id)).isEqualTo(OrderStatus.REFUND_PENDING);
+
+            inventoryFailure.handleRefundResult(new InventoryRefundResult(id, InventoryRefundResult.Outcome.FAILED));
+            assertThat(status(id)).isEqualTo(OrderStatus.REFUND_FAILED);
+        }
+
+        @Test
+        @DisplayName("환불 성공이 먼저 도착해도 지연되거나 중복된 이벤트가 결과를 덮어쓰지 않는다")
+        void preserveEarlyRefundResult() {
+            UUID id = place(1).orderId();
+            InventoryRefundResult result = new InventoryRefundResult(id, InventoryRefundResult.Outcome.SUCCEEDED);
+
+            inventoryFailure.handleRefundResult(result);
+            inventoryFailure.handle(new InventoryConfirmedFailEvent(id, 3000L));
+            inventoryFailure.handleRefundResult(result);
+
+            assertThat(status(id)).isEqualTo(OrderStatus.REFUNDED);
         }
     }
 

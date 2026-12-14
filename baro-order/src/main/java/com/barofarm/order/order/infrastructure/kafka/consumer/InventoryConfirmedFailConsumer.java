@@ -2,10 +2,10 @@ package com.barofarm.order.order.infrastructure.kafka.consumer;
 
 import static com.barofarm.order.order.exception.OrderErrorCode.ORDER_NOT_FOUND;
 
+import com.barofarm.event.InventoryRefundResult;
 import com.barofarm.exception.CustomException;
 import com.barofarm.order.order.domain.Order;
 import com.barofarm.order.order.domain.OrderRepository;
-import com.barofarm.order.order.domain.OrderStatus;
 import com.barofarm.order.order.infrastructure.kafka.consumer.dto.InventoryConfirmedFailEvent;
 import lombok.RequiredArgsConstructor;
 import org.springframework.kafka.annotation.KafkaListener;
@@ -36,8 +36,16 @@ public class InventoryConfirmedFailConsumer {
     public void handle(InventoryConfirmedFailEvent event) {
         Order order = orderRepository.findByIdForUpdate(event.orderId())
             .orElseThrow(() -> new CustomException(ORDER_NOT_FOUND));
-        if (order.getStatus() == OrderStatus.AWAITING_PAYMENT) {
-            order.markFailed();
-        }
+        order.markRefundPending();
+    }
+
+    @KafkaListener(topics = "inventory-refund-result", groupId = "order-service.inventory-refund-result",
+        properties = "spring.json.value.default.type=com.barofarm.event.InventoryRefundResult")
+    @RetryableTopic(attempts = "3", backoff = @Backoff(delay = 1000, multiplier = 2))
+    @Transactional
+    public void handleRefundResult(InventoryRefundResult event) {
+        Order order = orderRepository.findByIdForUpdate(event.orderId())
+            .orElseThrow(() -> new CustomException(ORDER_NOT_FOUND));
+        order.finishInventoryRefund(event.outcome());
     }
 }

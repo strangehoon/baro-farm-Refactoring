@@ -172,30 +172,38 @@ class PaymentFlowTest {
 
             assertThat(storedPayment().getStatus()).isEqualTo(PaymentStatus.REFUNDED);
             assertThat(storedPayment().getRefundState()).isEqualTo("SUCCEEDED");
-            assertTopics("payment-confirmed");
+            assertTopics("payment-confirmed", "inventory-refund-result");
+            assertThat(outbox.findAll()).filteredOn(e -> e.getTopic().equals("inventory-refund-result"))
+                .singleElement().satisfies(e -> assertThat(e.getPayload()).contains(orderId.toString(), "SUCCEEDED"));
         }
 
-        @Test
-        @DisplayName("환불 거절 후 여전히 승인 상태이면 결제를 유지하고 취소 실패 이벤트를 저장한다")
-        void denyRefund() {
+        @ParameterizedTest
+        @CsvSource({"true,payment-cancel-failed", "false,inventory-refund-result"})
+        @DisplayName("환불 거절 후 여전히 승인 상태이면 결제를 유지하고 원인에 맞는 실패 이벤트를 저장한다")
+        void denyRefund(boolean orderCancel, String topic) {
             approve();
             when(toss.refund(any())).thenThrow(new CustomException(PaymentErrorCode.TOSS_PAYMENT_CANCEL_FAILED));
             when(toss.findPayment(key)).thenReturn(response("DONE"));
 
-            refunds.refund(orderId, true);
+            refunds.refund(orderId, orderCancel);
 
             assertThat(storedPayment().getStatus()).isEqualTo(PaymentStatus.CONFIRMED);
             assertThat(storedPayment().getRefundState()).isEqualTo("FAILED");
-            assertTopics("payment-confirmed", "payment-cancel-failed");
+            assertTopics("payment-confirmed", topic);
+            if (!orderCancel) {
+                assertThat(outbox.findAll()).filteredOn(e -> e.getTopic().equals(topic)).singleElement()
+                    .satisfies(e -> assertThat(e.getPayload()).contains(orderId.toString(), "FAILED"));
+            }
         }
 
-        @Test
+        @ParameterizedTest
+        @CsvSource({"true,payment-canceled", "false,inventory-refund-result"})
         @DisplayName("환불 응답이 끊겨도 복구 시 이미 취소됐다면 토스 환불을 다시 요청하지 않는다")
-        void recoverLostRefundResponse() {
+        void recoverLostRefundResponse(boolean orderCancel, String topic) {
             approve();
             when(toss.refund(any())).thenThrow(new IllegalStateException("환불 응답 유실"));
             when(toss.findPayment(key)).thenReturn(response("CANCELED"));
-            refunds.refund(orderId, true);
+            refunds.refund(orderId, orderCancel);
             assertThat(storedPayment().getRefundState()).isEqualTo("PENDING");
             assertTopics("payment-confirmed");
             jdbc.update("update payment set refund_recovery_at = date_sub(now(), interval 1 minute)"
@@ -205,7 +213,7 @@ class PaymentFlowTest {
 
             assertThat(storedPayment().getStatus()).isEqualTo(PaymentStatus.REFUNDED);
             assertThat(storedPayment().getRefundState()).isEqualTo("SUCCEEDED");
-            assertTopics("payment-confirmed", "payment-canceled");
+            assertTopics("payment-confirmed", topic);
             verify(toss).refund(any());
         }
     }
