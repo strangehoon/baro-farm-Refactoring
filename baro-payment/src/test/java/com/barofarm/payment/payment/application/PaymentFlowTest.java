@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
 import com.barofarm.exception.CustomException;
@@ -30,6 +31,7 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.ImportAutoConfiguration;
 import org.springframework.boot.autoconfigure.jackson.JacksonAutoConfiguration;
@@ -107,6 +109,30 @@ class PaymentFlowTest {
             assertThat(payments.count()).isOne();
             verify(toss).confirmOrder(command);
             assertTopics("payment-confirmed");
+        }
+
+        @ParameterizedTest(name = "변경 필드: {0}")
+        @ValueSource(strings = {"userId", "orderId", "amount"})
+        @DisplayName("같은 결제 키로 승인 요청의 내용이 달라지면 기존 결제를 유지하고 충돌로 거절한다")
+        void rejectChangedConfirmation(String field) {
+            approve();
+            UUID requestedBuyer = field.equals("userId") ? UUID.randomUUID() : buyer;
+            UUID requestedOrder = field.equals("orderId") ? UUID.randomUUID() : orderId;
+            long requestedAmount = field.equals("amount") ? 3001L : command.amount();
+            var request = new TossPaymentConfirmCommand(key, requestedOrder.toString(), requestedAmount);
+
+            assertThatThrownBy(() -> checkout.confirmPayment(requestedBuyer, request))
+                .isInstanceOfSatisfying(CustomException.class,
+                    e -> assertThat(e.getErrorCode()).isEqualTo(PaymentErrorCode.TOSS_PAYMENT_CONFLICT));
+
+            Payment stored = storedPayment();
+            assertThat(stored.getUserId()).isEqualTo(buyer);
+            assertThat(stored.getAmount()).isEqualTo(command.amount());
+            assertThat(stored.getStatus()).isEqualTo(PaymentStatus.CONFIRMED);
+            assertThat(payments.count()).isOne();
+            assertTopics("payment-confirmed");
+            verify(toss).confirmOrder(command);
+            verifyNoMoreInteractions(toss);
         }
 
         @Test

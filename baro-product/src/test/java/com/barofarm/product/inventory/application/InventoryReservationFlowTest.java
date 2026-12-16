@@ -33,6 +33,7 @@ import org.springframework.boot.autoconfigure.jackson.JacksonAutoConfiguration;
 import org.springframework.boot.test.autoconfigure.jdbc.AutoConfigureTestDatabase;
 import org.springframework.boot.test.autoconfigure.orm.jpa.DataJpaTest;
 import org.springframework.context.annotation.Import;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -51,6 +52,7 @@ import org.springframework.transaction.annotation.Transactional;
 @Transactional(propagation = Propagation.NOT_SUPPORTED)
 class InventoryReservationFlowTest {
     @Autowired private InventoryService inventoryService;
+    @Autowired private JdbcTemplate jdbc;
     @Autowired private InventoryJpaRepository inventories;
     @Autowired private InventoryReservationJpaRepository reservations;
     @Autowired private InventoryOutboxEventJpaRepository outbox;
@@ -100,6 +102,27 @@ class InventoryReservationFlowTest {
                 .containsExactly(InventoryReservationStatus.CANCELED);
             assertThat(outbox.findAll()).extracting(InventoryOutboxEvent::getTopic)
                 .containsExactlyInAnyOrder("inventory-confirmed", "inventory-canceled");
+        }
+
+        @Test
+        @DisplayName("결제 승인 후 실재고가 부족하면 예약을 해제하고 확정 실패 이벤트를 저장한다")
+        void releaseReservationWhenConfirmationFails() {
+            Inventory stock = inventories.save(Inventory.of(UUID.randomUUID(), 3L, 1));
+            inventoryService.reserveInventory(new InventoryReserveCommand(orderId, List.of(line(stock, 2))));
+            // 예약 후 실재고가 부족해진 상태에서 실제 확정 실패 경로를 실행한다.
+            jdbc.update("update inventory set quantity = 1 where id = uuid_to_bin(?)", stock.getId().toString());
+            assertStock(stock, 1, 2);
+
+            confirmed.handle(new PaymentConfirmedEvent(orderId, 3000L));
+
+            assertStock(stock, 1, 0);
+            assertThat(reservations.findAllByOrderId(orderId))
+                .extracting(InventoryReservation::getInventoryReservationStatus)
+                .containsExactly(InventoryReservationStatus.CANCELED);
+            assertThat(outbox.findAll()).singleElement().satisfies(event -> {
+                assertThat(event.getTopic()).isEqualTo("inventory-confirmed-fail");
+                assertThat(event.getCorrelationId()).isEqualTo(orderId.toString());
+            });
         }
 
         @Test

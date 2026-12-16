@@ -11,7 +11,6 @@ import com.barofarm.payment.payment.exception.PaymentErrorCode;
 import com.barofarm.payment.payment.infrastructure.rest.TossPaymentClient;
 import com.barofarm.payment.payment.infrastructure.rest.TossPaymentUncertainException;
 import com.barofarm.payment.payment.infrastructure.rest.dto.TossPaymentResponse;
-import java.util.Optional;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -27,14 +26,17 @@ public class PaymentOrchestrator {
 
     public ResponseDto<TossPaymentConfirmInfo> confirmPayment(UUID userId, TossPaymentConfirmCommand command) {
 
-        // 같은 paymentKey로 저장된 결제가 있는지 확인합니다. 있으면 그 상태를 바로 반환합니다.
-        Optional<TossPaymentConfirmInfo> existingPayment = findExistingPayment(command.paymentKey());
-        if (existingPayment.isPresent()) {
-            return ResponseDto.ok(existingPayment.get());
+        UUID orderId = UUID.fromString(command.orderId());
+        Payment existing = transactions.findPayment(command.paymentKey());
+        if (existing != null) {
+            if (!userId.equals(existing.getUserId()) || !orderId.equals(existing.getOrderId())
+                || !existing.getAmount().equals(command.amount())) {
+                throw new CustomException(PaymentErrorCode.TOSS_PAYMENT_CONFLICT);
+            }
+            return ResponseDto.ok(TossPaymentConfirmInfo.from(existing));
         }
 
         // 해당 주문에 기존 결제가 있는지 검사합니다. 이미 있으면 충돌 오류를 냅니다.
-        UUID orderId = UUID.fromString(command.orderId());
         validateOrderCanBePaid(orderId);
 
         // 결제를 PENDING으로 저장합니다.
@@ -59,11 +61,6 @@ public class PaymentOrchestrator {
             throw exception;
         }
         return applyConfirmation(command.paymentKey(), response);
-    }
-
-    private Optional<TossPaymentConfirmInfo> findExistingPayment(String paymentKey) {
-        Payment existing = transactions.findPayment(paymentKey);
-        return Optional.ofNullable(existing).map(TossPaymentConfirmInfo::from);
     }
 
     private void preparePayment(UUID userId, UUID orderId, TossPaymentConfirmCommand command) {
