@@ -42,9 +42,12 @@ public class OrderService {
     private final ObjectMapper objectMapper;
 
     @Transactional
-    public OrderCreateInfo createOrder(UUID userId, OrderCreateCommand command){
+    public OrderCreateInfo createOrder(UUID userId, UUID requestKey, OrderCreateCommand command){
 
         Order order = Order.of(userId, command);
+        if (requestKey != null) {
+            order.identifyRequest(requestKey, requestHash(command));
+        }
 
         for (OrderCreateCommand.OrderItemCreateCommand item : command.items()) {
             order.addOrderItem(
@@ -64,7 +67,7 @@ public class OrderService {
 
     @Transactional
     public void failAndEnqueueInventoryCancelIfPending(UUID orderId) {
-        Order order = orderRepository.findById(orderId)
+        Order order = orderRepository.findByIdForUpdate(orderId)
             .orElseThrow(() -> new CustomException(ORDER_NOT_FOUND));
         if (order.getStatus() != OrderStatus.PENDING) {
             return;
@@ -73,11 +76,34 @@ public class OrderService {
         enqueueInventoryCancel(orderId);
     }
 
+    @Transactional(readOnly = true)
+    public java.util.Optional<OrderCreateInfo> findRequest(UUID userId, UUID key, OrderCreateCommand command) {
+        return orderRepository.findByUserIdAndRequestKey(userId, key).map(order -> {
+            if (!requestHash(command).equals(order.getRequestHash())) {
+                throw new CustomException(com.barofarm.order.order.exception.OrderErrorCode.ORDER_REQUEST_CONFLICT);
+            }
+            return OrderCreateInfo.from(order);
+        });
+    }
+
+    private String requestHash(OrderCreateCommand command) {
+        try {
+            byte[] json = objectMapper.writeValueAsBytes(command);
+            return java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(json));
+        } catch (JsonProcessingException | java.security.NoSuchAlgorithmException e) {
+            throw new IllegalStateException("Cannot fingerprint order request", e);
+        }
+    }
+
     private void enqueueInventoryCancel(UUID orderId) {
+        enqueueInventoryCancel(orderId, "ORDER_CREATION_FAILED");
+    }
+
+    private void enqueueInventoryCancel(UUID orderId, String reason) {
         try {
             String payload = objectMapper.writeValueAsString(Map.of(
                 "eventId", UUID.randomUUID(), "orderId", orderId,
-                "reason", "ORDER_CREATION_FAILED"));
+                "reason", reason));
             orderOutboxEventRepository.save(OrderOutboxEvent.pending(
                 "ORDER", orderId.toString(), "inventory-cancel-requested", orderId.toString(), payload));
         } catch (JsonProcessingException e) {
@@ -86,27 +112,30 @@ public class OrderService {
     }
 
     @Transactional
-    public void markAwaitingPayment(UUID orderId) {
-        Order order = orderRepository.findById(orderId)
+    public OrderCreateInfo completeReservation(UUID orderId) {
+        Order order = orderRepository.findByIdForUpdate(orderId)
             .orElseThrow(() -> new CustomException(ORDER_NOT_FOUND));
 
-        order.markAwaitingPayment();
+        if (order.getStatus() == OrderStatus.PENDING) {
+            order.markAwaitingPayment();
+        } else if (order.getStatus() == OrderStatus.FAILED) {
+            // 복구 요청보다 재고 예약이 늦게 완료된 경우에도 예약을 해제한다.
+            enqueueInventoryCancel(orderId);
+        }
+        return OrderCreateInfo.from(order);
     }
 
     @Transactional
-    public void markFailed(UUID orderId) {
-        Order order = orderRepository.findById(orderId)
+    public boolean beginExpiration(UUID orderId) {
+        Order order = orderRepository.findByIdForUpdate(orderId)
             .orElseThrow(() -> new CustomException(ORDER_NOT_FOUND));
+        if (order.getStatus() != OrderStatus.AWAITING_PAYMENT) {
+            return false;
+        }
 
-        order.markFailed();
-    }
-
-    @Transactional
-    public void markExpired(UUID orderId) {
-        Order order = orderRepository.findById(orderId)
-            .orElseThrow(() -> new CustomException(ORDER_NOT_FOUND));
-
-        order.markExpired();
+        order.markExpirationPending();
+        enqueueInventoryCancel(orderId, "AWAITING_PAYMENT_EXPIRED");
+        return true;
     }
 
     @Transactional(readOnly = true)

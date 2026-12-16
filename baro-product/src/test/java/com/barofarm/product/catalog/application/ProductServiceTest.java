@@ -2,10 +2,12 @@ package com.barofarm.product.catalog.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.barofarm.product.catalog.application.dto.ProductInfo;
 import com.barofarm.product.catalog.domain.Product;
 import com.barofarm.product.catalog.infrastructure.ProductJpaRepository;
 import com.barofarm.product.config.BaseServiceTest;
 import com.barofarm.product.inventory.domain.InventoryRepository;
+import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -37,7 +39,7 @@ class ProductServiceTest extends BaseServiceTest {
             productRepository.save(Product.create(productId, "사과", "FRUIT", sellerId, 5000L));
             inventoryRepository.save(com.barofarm.product.inventory.domain.Inventory.of(productId, 12L, 1));
 
-            var products = productService.findProducts().data();
+            List<ProductInfo> products = productService.findProducts().data();
 
             assertThat(products).hasSize(1);
             assertThat(products.get(0).name()).isEqualTo("사과");

@@ -33,8 +33,9 @@ public class OrderController implements OrderSwaggerApi {
     @PostMapping
     public ResponseDto<OrderCreateInfo> placeOrder(
         @RequestHeader("X-User-Id") UUID userId,
+        @RequestHeader(value = "Idempotency-Key", required = false) UUID requestKey,
         @Valid @RequestBody OrderCreateRequest request) {
-        return orderOrchestrator.placeOrder(userId, request.toCommand());
+        return orderOrchestrator.placeOrder(userId, requestKey, request.toCommand());
     }
 
     @GetMapping("/{orderId}")

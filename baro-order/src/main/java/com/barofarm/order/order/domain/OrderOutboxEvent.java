@@ -73,29 +73,14 @@ public class OrderOutboxEvent extends BaseEntity {
         return new OrderOutboxEvent(aggregateType, aggregateId, topic, correlationId, payload);
     }
 
-    public void markProcessing() {
-        this.status = OrderOutboxStatus.PROCESSING;
-        updateTimestamp();
-    }
-
     public void recordFailure(String message) {
         failureCount++;
         lastError = message == null ? "Unknown failure" : message.substring(0, Math.min(1000, message.length()));
-        markPending();
-    }
-
-    public void markPending() {
-        this.status = OrderOutboxStatus.PENDING;
         updateTimestamp();
     }
 
     public void markSent() {
         this.status = OrderOutboxStatus.SENT;
-        updateTimestamp();
-    }
-
-    public void markFailed() {
-        this.status = OrderOutboxStatus.FAILED;
         updateTimestamp();
     }
 }

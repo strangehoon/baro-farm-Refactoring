@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { loadTossPayments } from '@tosspayments/tosspayments-sdk'
-import { cancelOrder, confirmPayment, createOrder, fetchOrder, fetchOrders, fetchProducts } from '../api'
+import { cancelOrder, confirmPayment, createOrder, fetchOrder, fetchOrders, fetchProducts, isConfirmationPending } from '../api'
 import type { CartLine, Order, Product } from '../types'
 
 const clientKey = import.meta.env.VITE_TOSS_CLIENT_KEY as string | undefined
@@ -12,10 +12,15 @@ function money(value: number) {
 const orderStatusLabels: Record<string, string> = {
   PENDING: '주문 접수',
   AWAITING_PAYMENT: '결제 대기',
+  EXPIRATION_PENDING: '결제 만료 처리 중',
   CONFIRMED: '결제 완료',
   CANCEL_PENDING: '취소 처리 중',
+  CANCEL_FAILED: '취소 실패 · 환불되지 않았습니다',
   CANCELED: '취소 완료',
   FAILED: '주문 실패',
+  REFUND_PENDING: '주문 실패 · 환불 처리 중',
+  REFUNDED: '주문 실패 · 환불 완료',
+  REFUND_FAILED: '주문 실패 · 환불 실패',
   EXPIRED: '결제 만료',
   PREPARING: '배송 준비 중',
   COMPLETED: '배송 완료',
@@ -160,6 +165,14 @@ export default function App() {
           inventoryId: inventory.inventoryId, sellerId: product.sellerId, quantity, unitPrice: product.price,
         })),
       })
+      if (order.status !== 'AWAITING_PAYMENT') {
+        setNotice(order.status === 'PENDING' ? '주문 접수 중입니다. 잠시 후 다시 확인해 주세요.' : orderStatusLabel(order.status))
+        return
+      }
+      if (isConfirmationPending(userId, order.orderId)) {
+        setNotice('결제 확인 중입니다. 주문 내역에서 상태를 확인해 주세요.')
+        return
+      }
       await payment.requestPayment({
         method: 'CARD',
         amount: { currency: 'KRW', value: order.totalAmount },
@@ -219,7 +232,9 @@ export default function App() {
       {products.length === 0 ? <div className="empty">상품을 불러오는 중이거나 등록된 상품이 없습니다.</div> : <section className="products">{products.map((product, index) => <ProductCard key={product.productId} product={product} index={index} onAdd={addToCart} />)}</section>}
       <section className="checkout"><div className="checkout-title"><p className="eyebrow">YOUR ORDER</p><h2>장바구니와 배송 정보</h2></div><div className="checkout-grid"><div className="cart-lines">{cart.length === 0 ? <p className="muted">장바구니가 비어 있습니다.</p> : cart.map(line => <div className="cart-line" key={line.inventory.inventoryId}><div><strong>{line.product.name}</strong><small>{money(line.product.price)}원 · 재고 {line.inventory.availableQuantity}</small></div><div className="quantity"><button onClick={() => updateQuantity(line.inventory.inventoryId, line.quantity - 1)}>−</button><span>{line.quantity}</span><button onClick={() => updateQuantity(line.inventory.inventoryId, line.quantity + 1)}>+</button></div><b>{money(line.product.price * line.quantity)}원</b></div>)}<div className="total"><span>총 주문 금액</span><strong>{money(total)}원</strong></div></div>
         <form className="shipping" onSubmit={event => { void preparePayment(event) }}><div className="form-grid">{([['receiverName','받는 분'],['phone','연락처'],['email','이메일'],['zipCode','우편번호'],['address','주소'],['addressDetail','상세 주소']] as const).map(([key,label]) => <label key={key}>{label}<input required type={key === 'email' ? 'email' : 'text'} value={shipping[key]} onChange={event => setShipping({...shipping,[key]:event.target.value})} /></label>)}</div><label>배송 메모<input value={shipping.deliveryMemo} onChange={event => setShipping({...shipping,deliveryMemo:event.target.value})} placeholder="배송 시 요청사항" /></label><button className="primary" disabled={busy || !cart.length}>{busy ? '처리 중…' : '결제창 열기'}</button></form></div></section>
-    </> : <section className="orders"><div className="section-heading"><div><p className="eyebrow">ORDER HISTORY</p><h2>나의 주문</h2></div><button className="secondary" onClick={() => void loadOrders()}>새로고침</button></div>{orders.length === 0 ? <div className="empty">주문 내역이 없습니다.</div> : orders.map(order => <article className="order-card" key={order.orderId}><div><small>{order.orderId}</small><h3>{order.items?.map(item => item.productName).join(', ')}</h3><p><span className={`status-badge status-${orderStatusClass(order.status)}`}>{orderStatusLabel(order.status)}</span> · {money(order.totalAmount)}원</p></div><div className="order-actions"><button className="secondary" onClick={() => void showOrder(order.orderId)}>상세</button><button className="secondary" onClick={() => void cancel(order.orderId)} disabled={busy || order.status === 'CANCEL_PENDING' || order.status === 'CANCELED'}>{order.status === 'CANCEL_PENDING' ? '취소 처리 중' : order.status === 'CANCELED' ? '취소 완료' : '취소'}</button></div></article>)}</section>}
+    </> : <section className="orders"><div className="section-heading"><div><p className="eyebrow">ORDER HISTORY</p><h2>나의 주문</h2></div><button className="secondary" onClick={() => void loadOrders()}>새로고침</button></div>{orders.length === 0 ? <div className="empty">주문 내역이 없습니다.</div> : orders.map(order => <article className="order-card" key={order.orderId}><div><small>{order.orderId}</small><h3>{order.items?.map(item => item.productName).join(', ')}</h3><p><span className={`status-badge status-${orderStatusClass(order.status)}`}>{orderStatusLabel(order.status)}</span> · {money(order.totalAmount)}원</p></div><div className="order-actions"><button className="secondary" onClick={() => void showOrder(order.orderId)}>상세</button>{order.status === 'CONFIRMED' && (
+          <button className="secondary" disabled={busy} onClick={() => void cancel(order.orderId)}>취소</button>
+        )}</div></article>)}</section>}
     {selectedOrder && <OrderDetailDialog order={selectedOrder} onClose={() => setSelectedOrder(null)} />}
     <footer><strong>바로팜</strong><span>좋은 땅에서 자란 좋은 먹거리</span></footer>
   </main>

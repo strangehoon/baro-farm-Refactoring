@@ -26,6 +26,10 @@ dependencyManagement {
 }
 
 dependencies {
+    testImplementation 'org.springframework.boot:spring-boot-starter-test'
+    testImplementation 'org.testcontainers:mysql'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+
     // ========= 공통 유틸 / 개발 의존성 =========
     compileOnly 'org.projectlombok:lombok'
     annotationProcessor 'org.projectlombok:lombok'
@@ -49,6 +53,10 @@ dependencies {
 bootJar {
     enabled = true
     mainClass = 'com.barofarm.payment.PaymentApplication'
+}
+
+tasks.named('test') {
+    useJUnitPlatform()
 }
 
 jar {

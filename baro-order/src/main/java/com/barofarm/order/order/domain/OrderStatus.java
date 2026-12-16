@@ -7,11 +7,19 @@ public enum OrderStatus {
     // 재고 예약 완료
     AWAITING_PAYMENT,
 
+    // 결제 대기 만료로 예약 해제 진행 중
+    EXPIRATION_PENDING,
+
     // 결제/재고 확정 완료
     CONFIRMED,
 
+    REFUND_PENDING,
+    REFUNDED,
+    REFUND_FAILED,
+
     // 주문 취소 진행 중
     CANCEL_PENDING,
+    CANCEL_FAILED,
 
     // 주문 취소 완료
     CANCELED,

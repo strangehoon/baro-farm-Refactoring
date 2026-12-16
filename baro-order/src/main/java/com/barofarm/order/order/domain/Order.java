@@ -1,6 +1,7 @@
 package com.barofarm.order.order.domain;
 
 import com.barofarm.entity.BaseEntity;
+import com.barofarm.event.InventoryRefundResult.Outcome;
 import com.barofarm.order.order.application.dto.request.OrderCreateCommand;
 import jakarta.persistence.CascadeType;
 import jakarta.persistence.Column;
@@ -22,7 +23,8 @@ import lombok.NoArgsConstructor;
 @Entity
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
-@Table(name = "orders")
+@Table(name = "orders", uniqueConstraints = @jakarta.persistence.UniqueConstraint(
+    name = "uk_order_user_request", columnNames = {"user_id", "request_key"}))
 public class Order extends BaseEntity {
 
     @Id
@@ -38,6 +40,17 @@ public class Order extends BaseEntity {
 
     @Column(name = "user_id", columnDefinition = "BINARY(16)")
     private UUID userId;
+
+    @Column(name = "request_key", columnDefinition = "BINARY(16)")
+    private UUID requestKey;
+
+    @Column(length = 64)
+    private String requestHash;
+
+    public void identifyRequest(UUID key, String hash) {
+        this.requestKey = key;
+        this.requestHash = hash;
+    }
 
     @Embedded
     private Address address;
@@ -94,8 +107,32 @@ public class Order extends BaseEntity {
         this.status = OrderStatus.FAILED;
     }
 
+    public void markRefundPending() {
+        if (status == OrderStatus.AWAITING_PAYMENT) {
+            status = OrderStatus.REFUND_PENDING;
+        }
+    }
+
+    public void finishInventoryRefund(Outcome outcome) {
+        // 환불 결과가 재고 확정 실패 알림보다 먼저 도착할 수 있다.
+        if (status == OrderStatus.AWAITING_PAYMENT || status == OrderStatus.REFUND_PENDING) {
+            status = switch (outcome) {
+                case SUCCEEDED -> OrderStatus.REFUNDED;
+                case FAILED -> OrderStatus.REFUND_FAILED;
+            };
+        }
+    }
+
     public void markExpired() {
-        this.status = OrderStatus.EXPIRED;
+        if (this.status == OrderStatus.EXPIRATION_PENDING) {
+            this.status = OrderStatus.EXPIRED;
+        }
+    }
+
+    public void markExpirationPending() {
+        if (this.status == OrderStatus.AWAITING_PAYMENT) {
+            this.status = OrderStatus.EXPIRATION_PENDING;
+        }
     }
 
     public void markConfirmed(){
@@ -104,6 +141,10 @@ public class Order extends BaseEntity {
 
     public void markAwaitingPayment() {
         this.status = OrderStatus.AWAITING_PAYMENT;
+    }
+
+    public void markCancelFailed() {
+        this.status = OrderStatus.CANCEL_FAILED;
     }
 
     public void markCancelPending() {

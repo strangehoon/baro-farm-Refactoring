@@ -9,6 +9,7 @@ vi.mock('../api', () => ({
   fetchOrder: vi.fn(),
   fetchOrders: vi.fn(),
   fetchProducts: vi.fn(),
+  isConfirmationPending: vi.fn(),
 }))
 
 vi.mock('@tosspayments/tosspayments-sdk', () => ({
@@ -42,11 +43,13 @@ describe('API individual Toss payment flow', () => {
     window.history.replaceState({}, '', '/')
   })
 
-  beforeEach(() => {
+  beforeEach(async () => {
     vi.resetModules()
     vi.clearAllMocks()
     vi.stubEnv('VITE_TOSS_CLIENT_KEY', '')
     localStorage.clear()
+    sessionStorage.clear()
+    vi.mocked((await import('../api')).isConfirmationPending).mockReturnValue(false)
   })
 
   it('does not create an order when the client key is missing', async () => {
@@ -70,7 +73,7 @@ describe('API individual Toss payment flow', () => {
     const toss = await import('@tosspayments/tosspayments-sdk')
     vi.mocked(api.fetchProducts).mockResolvedValue(productFixture())
     vi.mocked(api.createOrder).mockResolvedValue({
-      orderId: 'order-1', totalAmount: 5100, status: 'PENDING', items: [],
+        orderId: 'order-1', totalAmount: 5100, status: 'AWAITING_PAYMENT', items: [],
     })
     const payment = { requestPayment: vi.fn().mockResolvedValue(undefined) }
     vi.mocked(toss.loadTossPayments).mockResolvedValue({
@@ -95,6 +98,26 @@ describe('API individual Toss payment flow', () => {
       failUrl: `${window.location.origin}/`,
     }))
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  it('keeps the payment window closed while confirmation is pending', async () => {
+    vi.stubEnv('VITE_TOSS_CLIENT_KEY', 'test_ck_account')
+    const api = await import('../api')
+    const toss = await import('@tosspayments/tosspayments-sdk')
+    vi.mocked(api.fetchProducts).mockResolvedValue(productFixture())
+    vi.mocked(api.createOrder).mockResolvedValue({
+      orderId: 'order-1', totalAmount: 5000, status: 'AWAITING_PAYMENT', items: [],
+    })
+    vi.mocked(api.isConfirmationPending).mockReturnValue(true)
+    const requestPayment = vi.fn()
+    vi.mocked(toss.loadTossPayments).mockResolvedValue({ payment: () => ({ requestPayment }) } as never)
+    localStorage.setItem('baro-user-id', userId)
+    const { default: App } = await import('./App')
+    render(<App />)
+    fireEvent.click(await screen.findByRole('button', { name: /Apple/ }))
+    fireEvent.submit(document.querySelector('form')!)
+    expect(await screen.findByRole('status')).toHaveTextContent('결제 확인 중입니다.')
+    expect(requestPayment).not.toHaveBeenCalled()
   })
 
   it('restores the cart after the app is reloaded', async () => {
@@ -135,7 +158,7 @@ describe('API individual Toss payment flow', () => {
     const alert = vi.spyOn(window, 'alert').mockImplementation(() => {})
     vi.mocked(api.fetchProducts).mockResolvedValue(productFixture())
     vi.mocked(api.createOrder).mockResolvedValue({
-      orderId: 'order-1', totalAmount: 5000, status: 'PENDING', items: [],
+        orderId: 'order-1', totalAmount: 5000, status: 'AWAITING_PAYMENT', items: [],
     })
     vi.mocked(toss.loadTossPayments).mockResolvedValue({
       payment: vi.fn(() => ({ requestPayment: vi.fn().mockRejectedValue(new Error('Toss request failed')) })),
@@ -188,13 +211,18 @@ describe('API individual Toss payment flow', () => {
     expect(dialog).toHaveTextContent('Apple')
   })
 
-  it('shows a Korean label for the order status in the order list', async () => {
+  it.each([
+    ['AWAITING_PAYMENT', '결제 대기'],
+    ['REFUND_PENDING', '주문 실패 · 환불 처리 중'],
+    ['REFUNDED', '주문 실패 · 환불 완료'],
+    ['REFUND_FAILED', '주문 실패 · 환불 실패'],
+  ])('shows the order status %s as %s', async (status, label) => {
     const api = await import('../api')
     vi.mocked(api.fetchProducts).mockResolvedValue([])
     vi.mocked(api.fetchOrders).mockResolvedValue({ content: [{
       orderId: 'order-awaiting-payment',
       totalAmount: 5000,
-      status: 'AWAITING_PAYMENT',
+      status,
       items: [{ productName: 'Apple', quantity: 1, unitPrice: 5000, totalPrice: 5000 }],
     }] })
     localStorage.setItem('baro-user-id', userId)
@@ -203,8 +231,8 @@ describe('API individual Toss payment flow', () => {
     render(<App />)
     fireEvent.click(screen.getByRole('button', { name: '주문 내역' }))
 
-    expect(await screen.findByText(/결제 대기/)).toBeInTheDocument()
-    expect(screen.queryByText(/AWAITING_PAYMENT/)).not.toBeInTheDocument()
+    expect(await screen.findByText(label)).toBeInTheDocument()
+    expect(screen.queryByText(status)).not.toBeInTheDocument()
   })
 
   it('shows cancellation progress after the order cancellation request is accepted', async () => {
@@ -225,7 +253,8 @@ describe('API individual Toss payment flow', () => {
     fireEvent.click(cancelButton)
 
     expect(await screen.findByRole('status')).toHaveTextContent('취소 요청을 접수했습니다')
-    await waitFor(() => expect(screen.getAllByText('취소 처리 중')).toHaveLength(2))
+    expect(await screen.findByText('취소 처리 중')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '취소' })).not.toBeInTheDocument()
   })
 
   it('shows cancellation errors in a separate browser alert', async () => {

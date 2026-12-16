@@ -1,5 +1,6 @@
 package com.barofarm.payment.payment.application;
 
+import com.barofarm.event.InventoryRefundResult;
 import com.barofarm.payment.payment.domain.Payment;
 import com.barofarm.payment.payment.domain.PaymentOutboxEvent;
 import com.barofarm.payment.payment.domain.PaymentOutboxEventRepository;
@@ -36,10 +37,7 @@ public class RefundTransactionService {
         if (!"NONE".equals(p.getRefundState()) || p.getStatus() != PaymentStatus.CONFIRMED) {
             return p;
         }
-        p.requestRefund(orderCancel);
-        if ("PENDING".equals(p.getRefundState())) {
-            p.scheduleRefundRecovery(LocalDateTime.now().plusSeconds(recoveryAgeSeconds));
-        }
+        p.requestRefund(orderCancel, LocalDateTime.now().plusSeconds(recoveryAgeSeconds));
         return p;
     }
 
@@ -72,12 +70,16 @@ public class RefundTransactionService {
     }
 
     private void recordEvent(Payment p) {
-        if (!p.isOrderCancelRequested()) {
-            return;
-        }
         String topic;
         Object event;
-        if ("SUCCEEDED".equals(p.getRefundState())) {
+        if ("PENDING".equals(p.getRefundState())) {
+            return;
+        }
+        if (!p.isOrderCancelRequested()) {
+            topic = "inventory-refund-result";
+            event = new InventoryRefundResult(p.getOrderId(),
+                InventoryRefundResult.Outcome.valueOf(p.getRefundState()));
+        } else if ("SUCCEEDED".equals(p.getRefundState())) {
             topic = "payment-canceled";
             event = new PaymentCanceledEvent(p.getOrderId(), p.getAmount());
         } else if ("FAILED".equals(p.getRefundState())) {

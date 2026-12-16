@@ -52,6 +52,11 @@ public class InventoryCanceledConsumer {
             return;
         }
 
+        if (order.getStatus() == OrderStatus.EXPIRATION_PENDING) {
+            order.markExpired();
+            return;
+        }
+
         if (order.getStatus() != OrderStatus.CANCEL_PENDING) {
             return;
         }

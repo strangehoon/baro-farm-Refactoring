@@ -58,6 +58,7 @@ public interface OrderSwaggerApi {
     @PostMapping
     ResponseDto<OrderCreateInfo> placeOrder(
         @Parameter(description = "사용자 ID", required = true) @RequestHeader("X-User-Id") UUID userId,
+        @RequestHeader(value = "Idempotency-Key", required = false) UUID requestKey,
         @Valid @RequestBody OrderCreateRequest request
     );
 

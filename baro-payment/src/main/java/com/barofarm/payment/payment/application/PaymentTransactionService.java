@@ -8,7 +8,6 @@ import com.barofarm.payment.payment.domain.PaymentOutboxEvent;
 import com.barofarm.payment.payment.domain.PaymentOutboxEventRepository;
 import com.barofarm.payment.payment.domain.PaymentRepository;
 import com.barofarm.payment.payment.domain.PaymentStatus;
-import com.barofarm.payment.payment.domain.Purpose;
 import com.barofarm.payment.payment.exception.PaymentErrorCode;
 import com.barofarm.payment.payment.infrastructure.kafka.producer.dto.PaymentConfirmedEvent;
 import com.barofarm.payment.payment.infrastructure.rest.dto.TossPaymentResponse;
@@ -76,17 +75,4 @@ public class PaymentTransactionService {
         return ResponseDto.ok(TossPaymentConfirmInfo.from(payment));
     }
 
-    @Transactional
-    public ResponseDto<TossPaymentConfirmInfo> saveOrderPayment(UUID userId, TossPaymentResponse response) {
-        Payment saved = paymentRepository.save(Payment.of(userId, response, Purpose.ORDER_PAYMENT));
-        try {
-            String payload = objectMapper.writeValueAsString(new PaymentConfirmedEvent(
-                saved.getOrderId(), saved.getAmount()));
-            outboxRepository.save(PaymentOutboxEvent.pending("PAYMENT", saved.getId().toString(),
-                "payment-confirmed", saved.getOrderId().toString(), payload));
-        } catch (JsonProcessingException e) {
-            throw new CustomException(PaymentErrorCode.OUTBOX_SERIALIZATION_FAILED);
-        }
-        return ResponseDto.ok(TossPaymentConfirmInfo.from(saved));
-    }
 }
