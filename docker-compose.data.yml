@@ -1,41 +1,97 @@
-# docker-compose.data.yml
-# 개발 환경: IntelliJ 앱들이 localhost:포트 로 접속
+x-mysql: &mysql
+  build: ./docker/mysql
+  command: ["--innodb-buffer-pool-size=128M", "--max-connections=100"]
+  restart: unless-stopped
+  networks: [baro-network]
+  healthcheck:
+    test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1"]
+    interval: 10s
+    timeout: 5s
+    retries: 5
+    start_period: 30s
+
+x-mysql-env: &mysql-env
+  MYSQL_ROOT_PASSWORD: rootpassword
+  MYSQL_USER: barouser
+  MYSQL_PASSWORD: baropassword
+
+x-app: &app
+  profiles: [apps]
+  cpus: "2"
+  mem_limit: 2g
+  networks: [baro-network]
 
 services:
-  # ═══════════════════════════════════════
-  # MySQL
-  # ═══════════════════════════════════════
-  mysql:
+  baro-product:
+    <<: *app
     build:
-      context: ./docker/mysql    # Dockerfile이 있는 폴더
-      dockerfile: Dockerfile
-    # image: mysql:8.0  ← 제거 (build와 함께 쓰면 build가 우선이지만 명시적으로 지우는 게 낫다)
-    container_name: baro-mysql
-    ports:
-      - "3307:3306"       # ← IntelliJ 앱이 localhost:3307 으로 접속
+      context: .
+      dockerfile: docker/baro-product/Dockerfile
+    ports: ["8082:8082"]
     environment:
-      MYSQL_ROOT_PASSWORD: rootpassword
+      SPRING_DATASOURCE_URL: "jdbc:mysql://mysql-product:3306/baro_product?useSSL=false&serverTimezone=Asia/Seoul&allowPublicKeyRetrieval=true"
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+    depends_on:
+      mysql-product: {condition: service_healthy}
+      kafka: {condition: service_healthy}
+
+  baro-order:
+    <<: *app
+    build:
+      context: .
+      dockerfile: docker/baro-order/Dockerfile
+    ports: ["8083:8083"]
+    environment:
+      SPRING_DATASOURCE_URL: "jdbc:mysql://mysql-order:3306/baro_order?useSSL=false&serverTimezone=Asia/Seoul&allowPublicKeyRetrieval=true"
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      PRODUCT_SERVICE_URL: http://baro-product:8082
+    depends_on:
+      mysql-order: {condition: service_healthy}
+      kafka: {condition: service_healthy}
+
+  baro-payment:
+    <<: *app
+    build:
+      context: .
+      dockerfile: docker/baro-payment/Dockerfile
+    ports: ["8088:8088"]
+    environment:
+      SPRING_DATASOURCE_URL: "jdbc:mysql://mysql-payment:3306/baro_payment?useSSL=false&serverTimezone=Asia/Seoul&allowPublicKeyRetrieval=true"
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      TOSS_SECRET_KEY: "${TOSS_SECRET_KEY:-}"
+    depends_on:
+      mysql-payment: {condition: service_healthy}
+      kafka: {condition: service_healthy}
+
+  mysql-product:
+    <<: *mysql
+    cpus: "${PRODUCT_DB_CPUS:-2}"
+    mem_limit: "${PRODUCT_DB_MEMORY:-2g}"
+    environment:
+      <<: *mysql-env
       MYSQL_DATABASE: baro_product
-      MYSQL_USER: barouser
-      MYSQL_PASSWORD: baropassword
-    volumes:
-      - mysql-data:/var/lib/mysql
-      - ./scripts/init-db:/docker-entrypoint-initdb.d
-    command: >
-      --innodb-buffer-pool-size=128M
-      --max-connections=100
+    ports: ["3307:3306"]
+    volumes: [mysql-product-data:/var/lib/mysql]
 
-    restart: unless-stopped
-    networks:
-      - baro-network
-    healthcheck:
-      test: ["CMD", "mysqladmin", "ping", "-h", "localhost",
-             "-ubarouser", "-pbaropassword"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-      start_period: 30s
+  mysql-order:
+    <<: *mysql
+    cpus: "${ORDER_DB_CPUS:-2}"
+    mem_limit: "${ORDER_DB_MEMORY:-2g}"
+    environment:
+      <<: *mysql-env
+      MYSQL_DATABASE: baro_order
+    ports: ["3308:3306"]
+    volumes: [mysql-order-data:/var/lib/mysql]
 
+  mysql-payment:
+    <<: *mysql
+    cpus: "${PAYMENT_DB_CPUS:-2}"
+    mem_limit: "${PAYMENT_DB_MEMORY:-2g}"
+    environment:
+      <<: *mysql-env
+      MYSQL_DATABASE: baro_payment
+    ports: ["3309:3306"]
+    volumes: [mysql-payment-data:/var/lib/mysql]
   # ═══════════════════════════════════════
   # Kafka (KRaft 모드)
   # ═══════════════════════════════════════
@@ -78,7 +134,9 @@ services:
 
 
 volumes:
-  mysql-data:
+  mysql-product-data: {}
+  mysql-order-data: {}
+  mysql-payment-data:
     driver: local
   kafka-data:
     driver: local

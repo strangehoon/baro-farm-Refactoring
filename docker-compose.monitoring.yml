@@ -1,0 +1,71 @@
+x-monitor: &monitor
+  networks: [baro-network]
+  restart: unless-stopped
+
+x-actuator: &actuator
+  environment:
+    MANAGEMENT_ENDPOINTS_WEB_EXPOSURE_INCLUDE: health,prometheus
+    MANAGEMENT_SERVER_PORT: "9091"
+  healthcheck:
+    test: ["CMD", "wget", "-q", "--spider", "http://localhost:9091/actuator/health"]
+    start_period: 40s
+    interval: 30s
+    timeout: 3s
+    retries: 3
+
+services:
+  baro-product: *actuator
+  baro-order: *actuator
+  baro-payment: *actuator
+
+  prometheus:
+    <<: *monitor
+    image: prom/prometheus:v3.5.0
+    ports: ["127.0.0.1:9090:9090"]
+    volumes:
+      - ./docker/monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus-data:/prometheus
+
+  grafana:
+    <<: *monitor
+    image: grafana/grafana:12.1.1
+    ports: ["127.0.0.1:3000:3000"]
+    volumes:
+      - grafana-data:/var/lib/grafana
+      - ./docker/monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./docker/monitoring/grafana/dashboards:/var/lib/baro-dashboards:ro
+
+  mysql-exporter:
+    <<: *monitor
+    image: prom/mysqld-exporter:v0.17.2
+    command:
+      - --mysqld.username=barouser
+      - --no-collect.slave_status
+      - --no-collect.info_schema.innodb_cmp
+      - --no-collect.info_schema.innodb_cmpmem
+      - --no-collect.info_schema.query_response_time
+    environment:
+      MYSQLD_EXPORTER_PASSWORD: baropassword
+
+  kafka-exporter:
+    <<: *monitor
+    image: danielqsj/kafka-exporter:v1.9.0
+    command: ["--kafka.server=kafka:29092"]
+    depends_on:
+      kafka: {condition: service_healthy}
+
+  cadvisor:
+    <<: *monitor
+    image: ghcr.io/google/cadvisor:0.55.1
+    cgroup: host
+    command: ["--docker_only=true", "--housekeeping_interval=15s"]
+    volumes:
+      - /:/rootfs:ro
+      - /sys:/sys:ro
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - /run/containerd/containerd.sock:/run/containerd/containerd.sock:ro
+      - /var/lib/docker:/var/lib/docker:ro
+
+volumes:
+  prometheus-data: {}
+  grafana-data: {}

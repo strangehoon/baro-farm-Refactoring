@@ -1,0 +1,6 @@
+apiVersion: 1
+providers:
+  - name: Baro Farm
+    type: file
+    options:
+      path: /var/lib/baro-dashboards
