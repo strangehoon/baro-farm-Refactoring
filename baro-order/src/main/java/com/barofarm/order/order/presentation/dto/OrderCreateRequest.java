@@ -72,6 +72,7 @@ public record OrderCreateRequest(
 
         String categoryCode,
 
+        @NotNull(message = "주문 수량은 필수입니다.")
         @Positive(message = "수량은 1개 이상이어야 합니다.")
         Long quantity,
 

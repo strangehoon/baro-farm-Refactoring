@@ -70,14 +70,35 @@ class OrderControllerTest {
                 .andExpect(jsonPath("$.data.status").value("AWAITING_PAYMENT"));
         }
 
+        @Test
+        @DisplayName("요청 키가 없으면 주문을 처리하지 않고 400을 반환한다")
+        void rejectMissingKey() throws Exception {
+            mvc.perform(post("/api/v1/orders").header("X-User-Id", buyer)
+                    .contentType(MediaType.APPLICATION_JSON).content(request("구매자", "buyer@example.com", 1)))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.status").value(400))
+                .andExpect(jsonPath("$.message").value("필수 요청 헤더가 누락되었습니다: Idempotency-Key"));
+            verifyNoInteractions(checkout);
+        }
+
+        @ParameterizedTest
+        @ValueSource(strings = {"", "\"quantity\":null,"})
+        @DisplayName("수량이 누락되거나 null이면 주문을 처리하지 않고 400을 반환한다")
+        void rejectMissingQuantity(String quantityField) throws Exception {
+            String body = request("구매자", "buyer@example.com", 1).replace("\"quantity\":1,", quantityField);
+            mvc.perform(post("/api/v1/orders").header("X-User-Id", buyer).header("Idempotency-Key", key)
+                    .contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.status").value(400));
+            verifyNoInteractions(checkout);
+        }
+
         @ParameterizedTest
         @CsvSource({
             "'',buyer@example.com,1", "구매자,bad-email,1", "구매자,buyer@example.com,0"
         })
         @DisplayName("받는 분 누락, 이메일 형식 오류, 0개 주문은 서비스 호출 전에 400으로 거절한다")
         void rejectInvalidBody(String receiver, String email, long quantity) throws Exception {
-            mvc.perform(post("/api/v1/orders").header("X-User-Id", buyer).contentType(MediaType.APPLICATION_JSON)
-                    .content(request(receiver, email, quantity)))
+            mvc.perform(post("/api/v1/orders").header("X-User-Id", buyer).header("Idempotency-Key", key)
+                    .contentType(MediaType.APPLICATION_JSON).content(request(receiver, email, quantity)))
                 .andExpect(status().isBadRequest()).andExpect(jsonPath("$.status").value(400));
             verifyNoInteractions(checkout);
         }

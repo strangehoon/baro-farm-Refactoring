@@ -4,11 +4,20 @@ const orderApi = import.meta.env.VITE_ORDER_API_URL ?? 'http://localhost:8083'
 const paymentApi = import.meta.env.VITE_PAYMENT_API_URL ?? 'http://localhost:8088'
 const productApi = import.meta.env.VITE_PRODUCT_API_URL ?? 'http://localhost:8082'
 
+class ApiError extends Error {
+  readonly status: number
+
+  constructor(status: number, message: string) {
+    super(message)
+    this.status = status
+  }
+}
+
 async function request<T>(url: string, init?: RequestInit): Promise<T> {
   const response = await fetch(url, init)
   const payload = await response.json()
   if (!response.ok || payload.status >= 400) {
-    throw new Error(payload.message || '요청을 처리하지 못했습니다.')
+    throw new ApiError(response.status, payload.message || '요청을 처리하지 못했습니다.')
   }
   return payload.data as T
 }
@@ -32,11 +41,23 @@ export async function createOrder(userId: string, body: unknown) {
   const attempt = `${fingerprint}:${key}`
   if (!sameAttempt) sessionStorage.setItem(storageKey, attempt)
 
-  const order = sameAttempt && savedOrderId
-    ? await fetchOrder(userId, savedOrderId)
-    : await request<Order>(`${orderApi}/api/v1/orders`, {
-      method: 'POST', headers: { ...userHeaders(userId), 'Idempotency-Key': key }, body: json,
-    })
+  let order: Order
+  if (sameAttempt && savedOrderId) {
+    order = await fetchOrder(userId, savedOrderId)
+  } else {
+    try {
+      order = await request<Order>(`${orderApi}/api/v1/orders`, {
+        method: 'POST', headers: { ...userHeaders(userId), 'Idempotency-Key': key }, body: json,
+      })
+    } catch (error) {
+      // 재고 없음·부족으로 거절된 요청만 정리하고, 응답 유실 시에는 같은 키로 재시도한다.
+      if (error instanceof ApiError && (error.status === 404 || error.status === 409)
+        && sessionStorage.getItem(storageKey) === attempt) {
+        sessionStorage.removeItem(storageKey)
+      }
+      throw error
+    }
+  }
   const current = sessionStorage.getItem(storageKey)
   if (current !== attempt && current !== `${attempt}:${order.orderId}`) return order
   if (order.status === 'PENDING' || order.status === 'AWAITING_PAYMENT') {

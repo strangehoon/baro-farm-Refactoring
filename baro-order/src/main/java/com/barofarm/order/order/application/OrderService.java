@@ -45,10 +45,7 @@ public class OrderService {
     @Transactional
     public OrderCreateInfo createOrder(UUID userId, UUID requestKey, OrderCreateCommand command){
 
-        Order order = Order.of(userId, command);
-        if (requestKey != null) {
-            order.identifyRequest(requestKey);
-        }
+        Order order = Order.of(userId, requestKey, command);
 
         for (OrderCreateCommand.OrderItemCreateCommand item : command.items()) {
             order.addOrderItem(

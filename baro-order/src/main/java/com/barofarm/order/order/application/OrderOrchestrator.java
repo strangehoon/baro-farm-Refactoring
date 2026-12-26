@@ -23,19 +23,18 @@ public class OrderOrchestrator {
 
     public ResponseDto<OrderCreateInfo> placeOrder(UUID userId, UUID requestKey, OrderCreateCommand command) {
 
-        if (requestKey != null) {
-            Optional<OrderCreateInfo> existing = orderService.findRequest(userId, requestKey);
-            if (existing.isPresent()) {
-                return ResponseDto.ok(existing.get());
-            }
+        Optional<OrderCreateInfo> existing = orderService.findRequest(userId, requestKey);
+        if (existing.isPresent()) {
+            return ResponseDto.ok(existing.get());
         }
 
         OrderCreateInfo orderCreateInfo;
         try {
             orderCreateInfo = orderService.createOrder(userId, requestKey, command);
         } catch (DataIntegrityViolationException insertFailure) {
-            OrderCreateInfo existing = findConcurrentOrderOrThrow(userId, requestKey, insertFailure);
-            return ResponseDto.ok(existing);
+            OrderCreateInfo concurrentOrder = orderService.findRequest(userId, requestKey)
+                .orElseThrow(() -> insertFailure);
+            return ResponseDto.ok(concurrentOrder);
         }
 
         try {
@@ -60,12 +59,4 @@ public class OrderOrchestrator {
         return ResponseDto.ok(result);
     }
 
-    private OrderCreateInfo findConcurrentOrderOrThrow(UUID userId, UUID requestKey,
-                                                       DataIntegrityViolationException insertFailure) {
-        if (requestKey == null) {
-            throw insertFailure;
-        }
-        return orderService.findRequest(userId, requestKey)
-            .orElseThrow(() -> insertFailure);
-    }
 }
