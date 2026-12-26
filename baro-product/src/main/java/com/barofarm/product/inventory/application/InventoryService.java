@@ -46,6 +46,7 @@ public class InventoryService {
 
             for (InventoryReserveCommand.Item item : command.items()) {
                 Inventory inventory = inventoryRepository.findById(item.inventoryId())
+                    .filter(stock -> stock.getProductId().equals(item.productId()))
                     .orElseThrow(() -> new CustomException(INVENTORY_NOT_FOUND));
 
                 inventory.markReserve(item.quantity());
