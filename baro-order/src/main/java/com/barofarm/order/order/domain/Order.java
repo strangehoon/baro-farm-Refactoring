@@ -44,12 +44,8 @@ public class Order extends BaseEntity {
     @Column(name = "request_key", columnDefinition = "BINARY(16)")
     private UUID requestKey;
 
-    @Column(length = 64)
-    private String requestHash;
-
-    public void identifyRequest(UUID key, String hash) {
+    public void identifyRequest(UUID key) {
         this.requestKey = key;
-        this.requestHash = hash;
     }
 
     @Embedded

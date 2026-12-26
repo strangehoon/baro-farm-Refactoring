@@ -30,6 +30,16 @@ public class OrderController implements OrderSwaggerApi {
     private final OrderService orderService;
     private final OrderOrchestrator orderOrchestrator;
 
+    // [주문 요청 멱등성]
+    // 클라이언트는 Idempotency-Key 헤더에 requestKey를 담아 보낸다.
+    // 서버는 userId와 requestKey 조합으로 기존 주문을 찾는다.
+    //
+    // 1. 최초 요청 (새 키)
+    //    주문과 키를 함께 저장한 뒤 재고를 예약한다.
+    // 2. 응답을 받지 못해 재시도 (같은 키)
+    //    기존 주문이 있으면 재고를 다시 예약하지 않고 해당 주문을 반환한다.
+    // 3. 주문 내용 변경 (새 키)
+    //    상품이나 수량이 변경되면 새로운 주문이므로 클라이언트는 새로운 requestKey를 발급한다.
     @PostMapping
     public ResponseDto<OrderCreateInfo> placeOrder(
         @RequestHeader("X-User-Id") UUID userId,

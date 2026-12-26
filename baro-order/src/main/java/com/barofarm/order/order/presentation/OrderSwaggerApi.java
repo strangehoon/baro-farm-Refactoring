@@ -27,7 +27,8 @@ import org.springframework.web.bind.annotation.RequestMapping;
 @RequestMapping("${api.v1}/orders")
 public interface OrderSwaggerApi {
 
-    @Operation(summary = "주문 생성", description = "주문을 생성합니다.")
+    @Operation(summary = "주문 생성", description = "같은 사용자가 동일한 Idempotency-Key로 재시도하면 기존 주문을 반환합니다. "
+        + "주문 내용이 달라지면 새 키를 사용하세요.")
     @ApiResponses({
         @ApiResponse(
             responseCode = "200",

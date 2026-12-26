@@ -25,6 +25,7 @@ import com.barofarm.order.order.infrastructure.kafka.producer.dto.OrderCancelReq
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
@@ -46,7 +47,7 @@ public class OrderService {
 
         Order order = Order.of(userId, command);
         if (requestKey != null) {
-            order.identifyRequest(requestKey, requestHash(command));
+            order.identifyRequest(requestKey);
         }
 
         for (OrderCreateCommand.OrderItemCreateCommand item : command.items()) {
@@ -77,22 +78,9 @@ public class OrderService {
     }
 
     @Transactional(readOnly = true)
-    public java.util.Optional<OrderCreateInfo> findRequest(UUID userId, UUID key, OrderCreateCommand command) {
-        return orderRepository.findByUserIdAndRequestKey(userId, key).map(order -> {
-            if (!requestHash(command).equals(order.getRequestHash())) {
-                throw new CustomException(com.barofarm.order.order.exception.OrderErrorCode.ORDER_REQUEST_CONFLICT);
-            }
-            return OrderCreateInfo.from(order);
-        });
-    }
-
-    private String requestHash(OrderCreateCommand command) {
-        try {
-            byte[] json = objectMapper.writeValueAsBytes(command);
-            return java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(json));
-        } catch (JsonProcessingException | java.security.NoSuchAlgorithmException e) {
-            throw new IllegalStateException("Cannot fingerprint order request", e);
-        }
+    public Optional<OrderCreateInfo> findRequest(UUID userId, UUID requestKey) {
+        return orderRepository.findByUserIdAndRequestKey(userId, requestKey)
+            .map(OrderCreateInfo::from);
     }
 
     private void enqueueInventoryCancel(UUID orderId) {
