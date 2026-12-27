@@ -7,9 +7,7 @@ import org.springframework.http.HttpStatus;
 @Getter
 public enum OrderErrorCode implements BaseErrorCode {
 
-    ORDER_REQUEST_CONFLICT(HttpStatus.CONFLICT, "같은 주문 요청 키에 다른 주문 정보가 전달되었습니다."),
     OUT_OF_STOCK(HttpStatus.CONFLICT, "재고가 부족합니다."),
-    PRODUCT_NOT_FOUND(HttpStatus.NOT_FOUND, "상품을 찾을 수 없습니다."),
     INVENTORY_NOT_FOUND(HttpStatus.NOT_FOUND, "해당 상품의 재고 정보가 존재하지 않습니다."),
     INVENTORY_SERVICE_ERROR(HttpStatus.INTERNAL_SERVER_ERROR, "재고 서비스 호출에 실패했습니다."),
     OUTBOX_SERIALIZATION_FAILED(HttpStatus.INTERNAL_SERVER_ERROR, "주문 이벤트 직렬화에 실패했습니다."),

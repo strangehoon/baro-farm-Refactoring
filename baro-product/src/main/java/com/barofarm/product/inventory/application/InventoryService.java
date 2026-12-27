@@ -16,11 +16,9 @@ import com.barofarm.product.inventory.domain.InventoryRepository;
 import com.barofarm.product.inventory.domain.InventoryReservation;
 import com.barofarm.product.inventory.domain.InventoryReservationRepository;
 import com.barofarm.product.inventory.domain.InventoryReservationStatus;
-import com.barofarm.product.inventory.presentation.dto.InventoryInfo;
 import java.util.List;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
-import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -33,37 +31,27 @@ public class InventoryService {
 
     @Transactional
     public void reserveInventory(InventoryReserveCommand command) {
-
-        try {
-            List<InventoryReservation> reservations =
-                inventoryReservationRepository.findAllByOrderId(command.orderId());
-            boolean allReserved = !reservations.isEmpty()
-                && reservations.stream()
-                    .allMatch(r -> r.getInventoryReservationStatus() == InventoryReservationStatus.RESERVED);
-            if (allReserved) {
-                return;
-            }
-
-            for (InventoryReserveCommand.Item item : command.items()) {
-                Inventory inventory = inventoryRepository.findById(item.inventoryId())
-                    .orElseThrow(() -> new CustomException(INVENTORY_NOT_FOUND));
-
-                inventory.markReserve(item.quantity());
-                inventory.addInventoryReservation(
-                    InventoryReservation.of(command.orderId(), item.quantity())
-                );
-            }
-        } catch (DataIntegrityViolationException e) {
-            List<InventoryReservation> existing =
-                inventoryReservationRepository.findAllByOrderId(command.orderId());
-            boolean allReserved = !existing.isEmpty()
-                && existing.stream()
-                    .allMatch(r -> r.getInventoryReservationStatus() == InventoryReservationStatus.RESERVED);
-            if (allReserved) {
-                return;
-            }
-            throw e;
+        if (isReserved(command.orderId())) {
+            return;
         }
+
+        for (InventoryReserveCommand.Item item : command.items()) {
+            Inventory inventory = inventoryRepository.findById(item.inventoryId())
+                .filter(stock -> stock.getProductId().equals(item.productId()))
+                .orElseThrow(() -> new CustomException(INVENTORY_NOT_FOUND));
+
+            inventory.markReserve(item.quantity());
+            inventory.addInventoryReservation(
+                InventoryReservation.of(command.orderId(), item.quantity())
+            );
+        }
+    }
+
+    @Transactional(readOnly = true)
+    public boolean isReserved(UUID orderId) {
+        List<InventoryReservation> reservations = inventoryReservationRepository.findAllByOrderId(orderId);
+        return !reservations.isEmpty() && reservations.stream()
+            .allMatch(r -> r.getInventoryReservationStatus() == InventoryReservationStatus.RESERVED);
     }
 
     public void confirmInventory(InventoryConfirmCommand command) {
@@ -189,17 +177,5 @@ public class InventoryService {
     public Inventory getInventory(UUID inventoryId) {
         return inventoryRepository.findById(inventoryId)
             .orElseThrow(() -> new CustomException(INVENTORY_NOT_FOUND));
-    }
-
-    @Transactional(readOnly = true)
-    public List<Inventory> getInventoriesByProductId(UUID productId) {
-        return inventoryRepository.findAllByProductId(productId);
-    }
-
-    @Transactional(readOnly = true)
-    public List<InventoryInfo> getInventoryInfosByProductId(UUID productId) {
-        return inventoryRepository.findAllByProductId(productId).stream()
-            .map(InventoryInfo::from)
-            .toList();
     }
 }

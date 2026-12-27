@@ -33,8 +33,7 @@ class OrderJpaRepositoryTest {
     private Order save(UUID userId, UUID requestKey) {
         OrderCreateCommand command = new OrderCreateCommand("구매자", "01012345678", "buyer@example.com",
             "12345", "서울", "101호", null, List.of());
-        Order order = Order.of(userId, command);
-        order.identifyRequest(requestKey, "test-hash");
+        Order order = Order.of(userId, requestKey, command);
         return orders.saveAndFlush(order);
     }
 

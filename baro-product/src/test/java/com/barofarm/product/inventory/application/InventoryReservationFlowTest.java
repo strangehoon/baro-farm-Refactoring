@@ -126,6 +126,22 @@ class InventoryReservationFlowTest {
         }
 
         @Test
+        @DisplayName("다른 상품의 재고 ID가 포함되면 주문 전체의 재고 예약을 롤백한다")
+        void rollBackAllItemsWhenInventoryBelongsToAnotherProduct() {
+            Inventory first = inventories.save(Inventory.of(UUID.randomUUID(), 2L, 1));
+            Inventory second = inventories.save(Inventory.of(UUID.randomUUID(), 3L, 1));
+            var mismatched = new InventoryReserveCommand.Item(UUID.randomUUID(), second.getId(), 1L);
+            var command = new InventoryReserveCommand(orderId, List.of(line(first, 1), mismatched));
+
+            assertThatThrownBy(() -> inventoryService.reserveInventory(command))
+                .isInstanceOfSatisfying(CustomException.class,
+                    e -> assertThat(e.getErrorCode()).isEqualTo(InventoryErrorCode.INVENTORY_NOT_FOUND));
+            assertStock(first, 2, 0);
+            assertStock(second, 3, 0);
+            assertThat(reservations.findAllByOrderId(orderId)).isEmpty();
+        }
+
+        @Test
         @DisplayName("두 번째 상품의 수량이 부족하면 첫 번째 상품의 예약도 롤백된다")
         void rollBackAllItemsWhenOneIsShort() {
             Inventory first = inventories.save(Inventory.of(UUID.randomUUID(), 2L, 1));

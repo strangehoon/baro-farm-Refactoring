@@ -44,14 +44,6 @@ public class Order extends BaseEntity {
     @Column(name = "request_key", columnDefinition = "BINARY(16)")
     private UUID requestKey;
 
-    @Column(length = 64)
-    private String requestHash;
-
-    public void identifyRequest(UUID key, String hash) {
-        this.requestKey = key;
-        this.requestHash = hash;
-    }
-
     @Embedded
     private Address address;
 
@@ -65,19 +57,22 @@ public class Order extends BaseEntity {
     private Order(
             UUID id,
             UUID userId,
+            UUID requestKey,
             Address address
     ) {
         this.id = id;
         this.userId = userId;
+        this.requestKey = java.util.Objects.requireNonNull(requestKey);
         this.address = address;
         this.totalAmount = 0L;
         this.status = OrderStatus.PENDING;
     }
 
-    public static Order of(UUID userId, OrderCreateCommand command) {
+    public static Order of(UUID userId, UUID requestKey, OrderCreateCommand command) {
         return new Order(
                 UUID.randomUUID(),
                 userId,
+                requestKey,
                 Address.from(command)
         );
     }

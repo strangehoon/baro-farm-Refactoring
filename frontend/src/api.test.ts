@@ -40,6 +40,47 @@ describe('결제창 재진입', () => {
   })
   afterEach(() => vi.unstubAllGlobals())
 
+  function requestKey(index: number) {
+    return new Headers(fetchMock.mock.calls[index][1]?.headers).get('Idempotency-Key')
+  }
+
+  it.each([404, 409])('재고 예약이 %i로 거절되면 다음 주문은 새 키를 사용한다', async status => {
+    fetchMock.mockResolvedValueOnce(Response.json({ status, message: '예약 실패' }, { status }))
+      .mockResolvedValueOnce(reply({ orderId: 'B', status: 'AWAITING_PAYMENT' }))
+
+    await expect(createOrder(user, cart)).rejects.toThrow('예약 실패')
+    await createOrder(user, cart)
+
+    expect(requestKey(0)).toBeTruthy()
+    expect(requestKey(1)).toBeTruthy()
+    expect(requestKey(1)).not.toBe(requestKey(0))
+  })
+
+  it.each(['응답 유실', '서버 오류'])('%s로 주문 결과가 불확실하면 같은 키로 재시도한다', async reason => {
+    if (reason === '응답 유실') fetchMock.mockRejectedValueOnce(new TypeError(reason))
+    else fetchMock.mockResolvedValueOnce(Response.json({ status: 500, message: reason }, { status: 500 }))
+    fetchMock.mockResolvedValueOnce(reply({ orderId: 'A', status: 'AWAITING_PAYMENT' }))
+
+    await expect(createOrder(user, cart)).rejects.toThrow(reason)
+    await createOrder(user, cart)
+
+    expect(requestKey(0)).toBeTruthy()
+    expect(requestKey(1)).toBe(requestKey(0))
+  })
+
+  it('기존 주문 조회가 실패해도 새 주문을 생성하지 않는다', async () => {
+    const order = { orderId: 'A', status: 'AWAITING_PAYMENT' }
+    fetchMock.mockResolvedValueOnce(reply(order))
+      .mockResolvedValueOnce(Response.json({ status: 404, message: '조회 실패' }, { status: 404 }))
+      .mockResolvedValueOnce(reply(order))
+
+    await createOrder(user, cart)
+    await expect(createOrder(user, cart)).rejects.toThrow('조회 실패')
+    await createOrder(user, cart)
+
+    expect(fetchMock.mock.calls[2][0]).toMatch(/\/orders\/A$/)
+  })
+
   it('같은 구매는 기존 주문을 조회하고 만료 후 다음 클릭에서 새 주문을 만든다', async () => {
     const order = { orderId: 'A', status: 'AWAITING_PAYMENT' }
     fetchMock.mockResolvedValueOnce(reply(order)).mockResolvedValueOnce(reply(order))

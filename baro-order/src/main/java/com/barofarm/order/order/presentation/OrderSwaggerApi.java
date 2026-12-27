@@ -27,7 +27,8 @@ import org.springframework.web.bind.annotation.RequestMapping;
 @RequestMapping("${api.v1}/orders")
 public interface OrderSwaggerApi {
 
-    @Operation(summary = "주문 생성", description = "주문을 생성합니다.")
+    @Operation(summary = "주문 생성", description = "같은 사용자가 동일한 Idempotency-Key로 재시도하면 기존 주문을 반환합니다. "
+        + "주문 내용이 달라지면 새 키를 사용하세요.")
     @ApiResponses({
         @ApiResponse(
             responseCode = "200",
@@ -41,7 +42,7 @@ public interface OrderSwaggerApi {
         ),
         @ApiResponse(
             responseCode = "404",
-            description = "상품을 찾을 수 없습니다. (PRODUCT_NOT_FOUND)",
+            description = "해당 상품의 재고 정보가 존재하지 않습니다. (INVENTORY_NOT_FOUND)",
             content = @Content(mediaType = "application/json")
         ),
         @ApiResponse(
@@ -58,7 +59,7 @@ public interface OrderSwaggerApi {
     @PostMapping
     ResponseDto<OrderCreateInfo> placeOrder(
         @Parameter(description = "사용자 ID", required = true) @RequestHeader("X-User-Id") UUID userId,
-        @RequestHeader(value = "Idempotency-Key", required = false) UUID requestKey,
+        @Parameter(description = "주문 요청 키", required = true) @RequestHeader("Idempotency-Key") UUID requestKey,
         @Valid @RequestBody OrderCreateRequest request
     );
 

@@ -107,12 +107,15 @@ class OrderFlowTest {
         }
 
         @Test
-        @DisplayName("같은 요청 키의 수량이 바뀌면 충돌로 거절한다")
-        void rejectChangedOrder() {
-            place(1);
-            assertThatThrownBy(() -> place(2)).isInstanceOfSatisfying(CustomException.class,
-                e -> assertThat(e.getErrorCode()).isEqualTo(OrderErrorCode.ORDER_REQUEST_CONFLICT));
+        @DisplayName("같은 요청 키로 수량을 변경해도 최초 주문과 금액을 반환하고 재고를 다시 예약하지 않는다")
+        void reuseOriginalOrderWhenQuantityChanges() {
+            OrderCreateInfo first = place(1);
+            OrderCreateInfo repeated = place(2);
+
+            assertThat(repeated.orderId()).isEqualTo(first.orderId());
+            assertThat(repeated.totalAmount()).isEqualTo(3000L);
             assertThat(orders.count()).isOne();
+            verify(inventory).reserveInventory(any());
         }
 
         @Test

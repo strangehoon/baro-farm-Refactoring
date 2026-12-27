@@ -2,7 +2,6 @@ package com.barofarm.order.order.infrastructure.rest;
 
 import com.barofarm.exception.CustomException;
 import com.barofarm.order.order.exception.OrderErrorCode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import feign.Response;
 import feign.RetryableException;
 import feign.codec.ErrorDecoder;
@@ -10,8 +9,6 @@ import lombok.extern.slf4j.Slf4j;
 
 @Slf4j
 public class InventoryErrorDecoder implements ErrorDecoder {
-
-    private final ObjectMapper objectMapper = new ObjectMapper();
 
     @Override
     public Exception decode(String methodKey, Response response) {

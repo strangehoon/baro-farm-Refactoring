@@ -30,10 +30,14 @@ public class OrderController implements OrderSwaggerApi {
     private final OrderService orderService;
     private final OrderOrchestrator orderOrchestrator;
 
+    // [주문 요청 멱등성]
+    // 클라이언트는 주문 본문(배송 정보·상품 목록)의 SHA-256 해시를 저장된 값과 비교한다.
+    // 해시가 같으면 기존 requestKey(UUID)를 재사용하고, 키가 없거나 내용이 바뀌면 새로 발급한다.
+    // 서버는 같은 userId와 requestKey의 주문이 있으면 재고를 다시 예약하지 않고 반환한다.
     @PostMapping
     public ResponseDto<OrderCreateInfo> placeOrder(
         @RequestHeader("X-User-Id") UUID userId,
-        @RequestHeader(value = "Idempotency-Key", required = false) UUID requestKey,
+        @RequestHeader("Idempotency-Key") UUID requestKey,
         @Valid @RequestBody OrderCreateRequest request) {
         return orderOrchestrator.placeOrder(userId, requestKey, request.toCommand());
     }
