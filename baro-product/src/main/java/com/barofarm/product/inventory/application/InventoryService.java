@@ -16,7 +16,6 @@ import com.barofarm.product.inventory.domain.InventoryRepository;
 import com.barofarm.product.inventory.domain.InventoryReservation;
 import com.barofarm.product.inventory.domain.InventoryReservationRepository;
 import com.barofarm.product.inventory.domain.InventoryReservationStatus;
-import com.barofarm.product.inventory.presentation.dto.InventoryInfo;
 import java.util.List;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
@@ -190,17 +189,5 @@ public class InventoryService {
     public Inventory getInventory(UUID inventoryId) {
         return inventoryRepository.findById(inventoryId)
             .orElseThrow(() -> new CustomException(INVENTORY_NOT_FOUND));
-    }
-
-    @Transactional(readOnly = true)
-    public List<Inventory> getInventoriesByProductId(UUID productId) {
-        return inventoryRepository.findAllByProductId(productId);
-    }
-
-    @Transactional(readOnly = true)
-    public List<InventoryInfo> getInventoryInfosByProductId(UUID productId) {
-        return inventoryRepository.findAllByProductId(productId).stream()
-            .map(InventoryInfo::from)
-            .toList();
     }
 }
