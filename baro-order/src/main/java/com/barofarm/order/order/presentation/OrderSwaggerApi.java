@@ -42,7 +42,7 @@ public interface OrderSwaggerApi {
         ),
         @ApiResponse(
             responseCode = "404",
-            description = "상품을 찾을 수 없습니다. (PRODUCT_NOT_FOUND)",
+            description = "해당 상품의 재고 정보가 존재하지 않습니다. (INVENTORY_NOT_FOUND)",
             content = @Content(mediaType = "application/json")
         ),
         @ApiResponse(
