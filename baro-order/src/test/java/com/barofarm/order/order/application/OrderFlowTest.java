@@ -14,7 +14,6 @@ import com.barofarm.order.order.domain.Order;
 import com.barofarm.order.order.domain.OrderOutboxEvent;
 import com.barofarm.order.order.domain.OrderStatus;
 import com.barofarm.order.order.exception.OrderErrorCode;
-import com.barofarm.order.order.infrastructure.OrderItemRepositoryAdapter;
 import com.barofarm.order.order.infrastructure.OrderJpaRepository;
 import com.barofarm.order.order.infrastructure.OrderOutboxEventJpaRepository;
 import com.barofarm.order.order.infrastructure.OrderOutboxEventRepositoryAdapter;
@@ -50,6 +49,7 @@ import org.springframework.boot.autoconfigure.jackson.JacksonAutoConfiguration;
 import org.springframework.boot.test.autoconfigure.jdbc.AutoConfigureTestDatabase;
 import org.springframework.boot.test.autoconfigure.orm.jpa.DataJpaTest;
 import org.springframework.context.annotation.Import;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.transaction.annotation.Propagation;
@@ -59,7 +59,7 @@ import org.springframework.transaction.annotation.Transactional;
 @ActiveProfiles("test")
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
 @ImportAutoConfiguration(JacksonAutoConfiguration.class)
-@Import({OrderOrchestrator.class, OrderService.class, OrderRepositoryAdapter.class, OrderItemRepositoryAdapter.class,
+@Import({OrderOrchestrator.class, OrderService.class, OrderRepositoryAdapter.class,
     OrderOutboxEventRepositoryAdapter.class, InventoryConfirmedConsumer.class, InventoryCanceledConsumer.class,
     InventoryConfirmedFailConsumer.class, PaymentCancelFailedConsumer.class, PaymentFailedConsumer.class})
 @Transactional(propagation = Propagation.NOT_SUPPORTED)
@@ -102,6 +102,24 @@ class OrderFlowTest {
     @Nested
     @DisplayName("주문 생성과 재고 예약")
     class Creation {
+        @Test
+        @DisplayName("주문 상세와 목록에서 주문한 상품과 수량을 함께 조회한다")
+        void readOrderItemsFromOrder() {
+            UUID id = place(2).orderId();
+
+            var detail = service.findOrderDetail(buyer, id).data();
+            var ordersPage = service.findOrderList(buyer, PageRequest.of(0, 10)).data();
+
+            assertThat(detail.items()).singleElement().satisfies(item -> {
+                assertThat(item.productId()).isEqualTo(productId);
+                assertThat(item.quantity()).isEqualTo(2L);
+            });
+            assertThat(ordersPage.content()).singleElement().satisfies(order -> {
+                assertThat(order.orderId()).isEqualTo(id);
+                assertThat(order.items()).isEqualTo(detail.items());
+            });
+        }
+
         @Test
         @DisplayName("동일 요청을 다시 받으면 같은 결제 대기 주문을 반환하고 한 번만 예약한다")
         void reuseAwaitingOrder() {
