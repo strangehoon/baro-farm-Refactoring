@@ -71,7 +71,7 @@ public class TossPaymentClient {
         }
     }
 
-    public TossPaymentResponse confirm(TossPaymentConfirmCommand command) {
+    private TossPaymentResponse confirm(TossPaymentConfirmCommand command) {
         if (properties.getSecretKey() == null || properties.getSecretKey().isBlank()) {
             throw new CustomException(PaymentErrorCode.INVALID_SECRET_KEY);
         }
@@ -133,10 +133,6 @@ public class TossPaymentClient {
             return restTemplate.postForObject(url, entity, TossPaymentResponse.class);
         } catch (HttpStatusCodeException ex) {
             HttpStatusCode statusCode = ex.getStatusCode();
-            String responseBody = ex.getResponseBodyAsString();
-
-            // TODO: log 남기기 (선택)
-            // log.error("Toss cancel failed. status={}, body={}", statusCode, responseBody, ex);
 
             int status = statusCode.value();
             if (status == 400) {

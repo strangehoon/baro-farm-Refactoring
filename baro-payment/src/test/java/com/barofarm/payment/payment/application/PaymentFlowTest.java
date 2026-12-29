@@ -88,7 +88,7 @@ class PaymentFlowTest {
     }
 
     private TossPaymentResponse response(String status) {
-        return new TossPaymentResponse(key, orderId.toString(), 3000L, "CARD", status, null, null, List.of());
+        return new TossPaymentResponse(key, orderId.toString(), 3000L, "CARD", status, null, null);
     }
 
     private Payment storedPayment() {
@@ -203,7 +203,7 @@ class PaymentFlowTest {
         void ignoreMismatchedFailure() {
             when(toss.confirmOrder(command)).thenThrow(new CustomException(PaymentErrorCode.TOSS_PAYMENT_CONFIRM_FAILED));
             when(toss.findPayment(key)).thenReturn(new TossPaymentResponse(key, UUID.randomUUID().toString(),
-                3000L, "CARD", "EXPIRED", null, null, List.of()));
+                3000L, "CARD", "EXPIRED", null, null));
 
             assertThat(checkout.confirmPayment(buyer, command).data().status()).isEqualTo(PaymentStatus.PENDING);
             assertTopics();
