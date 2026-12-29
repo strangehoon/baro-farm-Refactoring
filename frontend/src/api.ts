@@ -30,7 +30,7 @@ export function fetchProducts() {
   return request<Product[]>(`${productApi}/api/v1/products`)
 }
 
-export async function createOrder(userId: string, body: unknown) {
+export async function createOrder(userId: string, body: unknown): Promise<Order> {
   const json = JSON.stringify(body)
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(json))
   const fingerprint = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('')
@@ -63,8 +63,12 @@ export async function createOrder(userId: string, body: unknown) {
   if (order.status === 'PENDING' || order.status === 'AWAITING_PAYMENT') {
     sessionStorage.setItem(storageKey, `${attempt}:${order.orderId}`)
   } else {
+    // 승인 응답 유실 후 사용자가 다시 주문한 경우, 기존 주문의 실패가 확인돼야 새 키를 발급한다.
+    const retryFailedPayment = sameAttempt && savedOrderId === order.orderId
+      && order.status === 'FAILED' && isConfirmationPending(userId, order.orderId)
     sessionStorage.removeItem(storageKey)
     sessionStorage.removeItem(confirmationKey(userId, order.orderId))
+    if (retryFailedPayment) return createOrder(userId, body)
   }
   return order
 }
