@@ -3,6 +3,7 @@ package com.barofarm.payment.payment.application;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
@@ -23,7 +24,11 @@ import com.barofarm.payment.payment.infrastructure.rest.TossPaymentClient;
 import com.barofarm.payment.payment.infrastructure.rest.TossPaymentUncertainException;
 import com.barofarm.payment.payment.infrastructure.rest.dto.TossPaymentResponse;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -41,6 +46,7 @@ import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -59,6 +65,7 @@ class PaymentFlowTest {
     @Autowired private PaymentOutboxEventJpaRepository outbox;
     @Autowired private JdbcTemplate jdbc;
     @MockitoBean private TossPaymentClient toss;
+    @MockitoSpyBean private PaymentRepositoryAdapter repository;
 
     private final UUID buyer = UUID.randomUUID();
     private final UUID orderId = UUID.randomUUID();
@@ -111,15 +118,44 @@ class PaymentFlowTest {
             assertTopics("payment-confirmed");
         }
 
+        @Test
+        @DisplayName("동시 승인 요청은 같은 결제를 반환하고 토스 호출과 승인 이벤트는 한 번뿐이다")
+        void concurrentConfirmationsSharePayment() throws Exception {
+            // 두 요청 모두 기존 결제가 없음을 확인한 뒤 저장을 시도한다.
+            CyclicBarrier barrier = new CyclicBarrier(2);
+            doAnswer(invocation -> {
+                Optional<?> result = (Optional<?>) invocation.callRealMethod();
+                if (result.isEmpty()) {
+                    barrier.await(10, TimeUnit.SECONDS);
+                }
+                return result;
+            }).when(repository).findByOrderId(orderId);
+            when(toss.confirmOrder(command)).thenReturn(response("DONE"));
+
+            try (var executor = Executors.newFixedThreadPool(2)) {
+                var first = executor.submit(() -> checkout.confirmPayment(buyer, command).data());
+                var second = executor.submit(() -> checkout.confirmPayment(buyer, command).data());
+                var results = List.of(first.get(20, TimeUnit.SECONDS), second.get(20, TimeUnit.SECONDS));
+
+                assertThat(results).extracting(TossPaymentConfirmInfo::id).containsOnly(storedPayment().getId());
+                assertThat(results).extracting(TossPaymentConfirmInfo::status)
+                    .contains(PaymentStatus.CONFIRMED).isSubsetOf(PaymentStatus.PENDING, PaymentStatus.CONFIRMED);
+            }
+            assertThat(payments.count()).isOne();
+            verify(toss).confirmOrder(command);
+            assertTopics("payment-confirmed");
+        }
+
         @ParameterizedTest(name = "변경 필드: {0}")
-        @ValueSource(strings = {"userId", "orderId", "amount"})
-        @DisplayName("같은 결제 키로 승인 요청의 내용이 달라지면 기존 결제를 유지하고 충돌로 거절한다")
+        @ValueSource(strings = {"userId", "orderId", "paymentKey", "amount"})
+        @DisplayName("같은 주문 또는 결제 키로 승인 정보가 달라지면 기존 결제를 유지하고 충돌로 거절한다")
         void rejectChangedConfirmation(String field) {
             approve();
             UUID requestedBuyer = field.equals("userId") ? UUID.randomUUID() : buyer;
             UUID requestedOrder = field.equals("orderId") ? UUID.randomUUID() : orderId;
             long requestedAmount = field.equals("amount") ? 3001L : command.amount();
-            var request = new TossPaymentConfirmCommand(key, requestedOrder.toString(), requestedAmount);
+            String requestedKey = field.equals("paymentKey") ? UUID.randomUUID().toString() : key;
+            var request = new TossPaymentConfirmCommand(requestedKey, requestedOrder.toString(), requestedAmount);
 
             assertThatThrownBy(() -> checkout.confirmPayment(requestedBuyer, request))
                 .isInstanceOfSatisfying(CustomException.class,

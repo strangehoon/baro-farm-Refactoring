@@ -14,6 +14,7 @@ import com.barofarm.payment.payment.infrastructure.rest.dto.TossPaymentResponse;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Component;
 
 @Component
@@ -27,20 +28,24 @@ public class PaymentOrchestrator {
     public ResponseDto<TossPaymentConfirmInfo> confirmPayment(UUID userId, TossPaymentConfirmCommand command) {
 
         UUID orderId = UUID.fromString(command.orderId());
-        Payment existing = transactions.findPayment(command.paymentKey());
+        Payment existing = paymentRepository.findByOrderId(orderId).orElse(null);
         if (existing != null) {
-            if (!userId.equals(existing.getUserId()) || !orderId.equals(existing.getOrderId())
-                || !existing.getAmount().equals(command.amount())) {
-                throw new CustomException(PaymentErrorCode.TOSS_PAYMENT_CONFLICT);
-            }
-            return ResponseDto.ok(TossPaymentConfirmInfo.from(existing));
+            return existingResult(existing, userId, command);
         }
 
-        // 해당 주문에 기존 결제가 있는지 검사합니다. 이미 있으면 충돌 오류를 냅니다.
-        validateOrderCanBePaid(orderId);
-
-        // 결제를 PENDING으로 저장합니다.
-        preparePayment(userId, orderId, command);
+        try {
+            transactions.prepareOrderPayment(userId, command.paymentKey(), orderId, command.amount());
+        } catch (DataIntegrityViolationException insertFailure) {
+            // 동시 요청이 먼저 저장했다면 롤백 후 해당 결제를 다시 조회한다.
+            Payment concurrent = paymentRepository.findByOrderId(orderId).orElse(null);
+            if (concurrent != null) {
+                return existingResult(concurrent, userId, command);
+            }
+            if (paymentRepository.findByPaymentKey(command.paymentKey()).isPresent()) {
+                throw new CustomException(PaymentErrorCode.TOSS_PAYMENT_CONFLICT);
+            }
+            throw insertFailure;
+        }
 
         // 토스에 승인 요청을 보냅니다.
         TossPaymentResponse response;
@@ -63,14 +68,14 @@ public class PaymentOrchestrator {
         return applyConfirmation(command.paymentKey(), response);
     }
 
-    private void preparePayment(UUID userId, UUID orderId, TossPaymentConfirmCommand command) {
-        transactions.prepareOrderPayment(userId, command.paymentKey(), orderId, command.amount());
-    }
-
-    private void validateOrderCanBePaid(UUID orderId) {
-        if (paymentRepository.findByOrderId(orderId).isPresent()) {
+    private ResponseDto<TossPaymentConfirmInfo> existingResult(
+        Payment existing, UUID userId, TossPaymentConfirmCommand command
+    ) {
+        if (!existing.getUserId().equals(userId) || !existing.getPaymentKey().equals(command.paymentKey())
+            || !existing.getAmount().equals(command.amount())) {
             throw new CustomException(PaymentErrorCode.TOSS_PAYMENT_CONFLICT);
         }
+        return ResponseDto.ok(TossPaymentConfirmInfo.from(existing));
     }
 
     private ResponseDto<TossPaymentConfirmInfo> applyConfirmation(String paymentKey, TossPaymentResponse response) {
