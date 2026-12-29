@@ -1,7 +1,6 @@
 package com.barofarm.payment.payment.application;
 
 import com.barofarm.payment.payment.domain.Payment;
-import com.barofarm.payment.payment.domain.PaymentStatus;
 import com.barofarm.payment.payment.infrastructure.rest.TossPaymentClient;
 import com.barofarm.payment.payment.infrastructure.rest.dto.TossPaymentResponse;
 import lombok.RequiredArgsConstructor;
@@ -20,9 +19,6 @@ public class PendingPaymentRecoveryScheduler {
     public void recoverPendingPayments() {
         for (Payment payment : transactionService.findStalePending()) {
             try {
-                if (payment.getStatus() != PaymentStatus.PENDING) {
-                    continue;
-                }
                 TossPaymentResponse response = tossPaymentClient.findPayment(payment.getPaymentKey());
                 if (response != null) {
                     transactionService.applyResult(payment.getPaymentKey(), response);

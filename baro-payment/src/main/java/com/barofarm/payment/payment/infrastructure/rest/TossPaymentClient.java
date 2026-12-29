@@ -72,10 +72,6 @@ public class TossPaymentClient {
     }
 
     private TossPaymentResponse confirm(TossPaymentConfirmCommand command) {
-        if (properties.getSecretKey() == null || properties.getSecretKey().isBlank()) {
-            throw new CustomException(PaymentErrorCode.INVALID_SECRET_KEY);
-        }
-
         HttpHeaders headers = createHeaders();
         headers.set("Idempotency-Key", idempotencyKey("confirm", command.paymentKey()));
 
@@ -116,10 +112,6 @@ public class TossPaymentClient {
     }
 
     public TossPaymentResponse refund(TossPaymentRefundCommand command) {
-        if (properties.getSecretKey() == null || properties.getSecretKey().isBlank()) {
-            throw new CustomException(PaymentErrorCode.INVALID_SECRET_KEY);
-        }
-
         HttpHeaders headers = createHeaders();
         headers.set("Idempotency-Key", idempotencyKey("cancel", command.paymentKey()));
 
@@ -160,9 +152,14 @@ public class TossPaymentClient {
     }
 
     private HttpHeaders createHeaders() {
+        String secretKey = properties.getSecretKey();
+        if (secretKey == null || secretKey.isBlank()) {
+            throw new CustomException(PaymentErrorCode.INVALID_SECRET_KEY);
+        }
+
         HttpHeaders headers = new HttpHeaders();
         headers.setContentType(MediaType.APPLICATION_JSON);
-        String auth = properties.getSecretKey() + ":";
+        String auth = secretKey + ":";
         String encoded = Base64.getEncoder().encodeToString(auth.getBytes(StandardCharsets.UTF_8));
         headers.set(HttpHeaders.AUTHORIZATION, "Basic " + encoded);
         return headers;

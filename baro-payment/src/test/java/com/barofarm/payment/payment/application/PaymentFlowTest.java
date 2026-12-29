@@ -239,6 +239,33 @@ class PaymentFlowTest {
     @DisplayName("결제 환불과 복구")
     class Refund {
         @Test
+        @DisplayName("환불 응답의 주문 UUID가 대문자여도 동일한 결제로 처리한다")
+        void acceptUppercaseOrderId() {
+            approve();
+            when(toss.refund(any())).thenReturn(new TossPaymentResponse(
+                key, orderId.toString().toUpperCase(java.util.Locale.ROOT), 3000L, "CARD", "CANCELED", null, null));
+
+            refunds.refund(orderId, true);
+
+            assertThat(storedPayment().getStatus()).isEqualTo(PaymentStatus.REFUNDED);
+            assertTopics("payment-confirmed", "payment-canceled");
+        }
+
+        @Test
+        @DisplayName("환불 응답 금액이 다르면 환불 완료 이벤트를 발행하지 않고 복구를 기다린다")
+        void deferMismatchedRefund() {
+            approve();
+            when(toss.refund(any())).thenReturn(new TossPaymentResponse(
+                key, orderId.toString(), 3001L, "CARD", "CANCELED", null, null));
+
+            refunds.refund(orderId, true);
+
+            assertThat(storedPayment().getStatus()).isEqualTo(PaymentStatus.CONFIRMED);
+            assertThat(storedPayment().getRefundState()).isEqualTo("PENDING");
+            assertTopics("payment-confirmed");
+        }
+
+        @Test
         @DisplayName("중복 취소 요청에도 한 번만 환불하고 취소 이벤트 한 건을 저장한다")
         void refundOnce() {
             approve();
