@@ -37,6 +37,8 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.ImportAutoConfiguration;
 import org.springframework.boot.autoconfigure.jackson.JacksonAutoConfiguration;
@@ -183,6 +185,62 @@ class OrderFlowTest {
     @Nested
     @DisplayName("재고 확정 실패 후 환불")
     class InventoryRefund {
+        @ParameterizedTest
+        @CsvSource({"SUCCEEDED, REFUNDED", "FAILED, REFUND_FAILED"})
+        @DisplayName("만료된 주문도 재고 확정 실패 시 환불 대기를 거쳐 환불 결과를 반영한다")
+        void refundExpiredOrder(InventoryRefundResult.Outcome outcome, OrderStatus expected) {
+            UUID id = place(1).orderId();
+            service.beginExpiration(id);
+            canceled.handle(new InventoryCanceledEvent(id));
+            assertThat(status(id)).isEqualTo(OrderStatus.EXPIRED);
+
+            inventoryFailure.handle(new InventoryConfirmedFailEvent(id, 3000L));
+            assertThat(status(id)).isEqualTo(OrderStatus.REFUND_PENDING);
+            inventoryFailure.handleRefundResult(new InventoryRefundResult(id, outcome));
+
+            assertThat(status(id)).isEqualTo(expected);
+        }
+
+        @Test
+        @DisplayName("만료 중 환불 대기로 전환하면 늦은 재고 해제 알림으로 만료되지 않는다")
+        void preservePendingRefundDuringExpiration() {
+            UUID id = place(1).orderId();
+            service.beginExpiration(id);
+            inventoryFailure.handle(new InventoryConfirmedFailEvent(id, 3000L));
+            canceled.handle(new InventoryCanceledEvent(id));
+
+            assertThat(status(id)).isEqualTo(OrderStatus.REFUND_PENDING);
+        }
+
+        @ParameterizedTest
+        @CsvSource({
+            "EXPIRATION_PENDING, SUCCEEDED, REFUNDED",
+            "EXPIRATION_PENDING, FAILED, REFUND_FAILED",
+            "EXPIRED, SUCCEEDED, REFUNDED",
+            "EXPIRED, FAILED, REFUND_FAILED"
+        })
+        @DisplayName("만료 중이거나 만료된 주문에 환불 결과가 먼저 도착하면 늦은 이벤트가 결과를 덮어쓰지 않는다")
+        void preserveRefundResultAfterExpiration(OrderStatus initial, InventoryRefundResult.Outcome outcome,
+                                                 OrderStatus expected) {
+            UUID id = place(1).orderId();
+            service.beginExpiration(id);
+            if (initial == OrderStatus.EXPIRED) {
+                canceled.handle(new InventoryCanceledEvent(id));
+            }
+            assertThat(status(id)).isEqualTo(initial);
+
+            InventoryRefundResult result = new InventoryRefundResult(id, outcome);
+            inventoryFailure.handleRefundResult(result);
+            assertThat(status(id)).isEqualTo(expected);
+            inventoryFailure.handle(new InventoryConfirmedFailEvent(id, 3000L));
+            canceled.handle(new InventoryCanceledEvent(id));
+            inventoryFailure.handleRefundResult(result);
+
+            assertThat(status(id)).isEqualTo(expected);
+            assertThat(outbox.findAll()).extracting(OrderOutboxEvent::getTopic)
+                .containsExactly("inventory-cancel-requested");
+        }
+
         @Test
         @DisplayName("재고 실패 후 환불이 거절되면 환불 대기에서 환불 실패로 전이한다")
         void recordRefundFailure() {

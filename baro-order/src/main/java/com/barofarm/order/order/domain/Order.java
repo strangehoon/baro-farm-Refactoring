@@ -102,15 +102,22 @@ public class Order extends BaseEntity {
         this.status = OrderStatus.FAILED;
     }
 
+    private boolean canStartInventoryRefund() {
+        // 결제 승인 후 재고 확정 결과가 도착하기 전에 주문이 만료될 수 있다.
+        return status == OrderStatus.AWAITING_PAYMENT
+            || status == OrderStatus.EXPIRATION_PENDING
+            || status == OrderStatus.EXPIRED;
+    }
+
     public void markRefundPending() {
-        if (status == OrderStatus.AWAITING_PAYMENT) {
+        if (canStartInventoryRefund()) {
             status = OrderStatus.REFUND_PENDING;
         }
     }
 
     public void finishInventoryRefund(Outcome outcome) {
         // 환불 결과가 재고 확정 실패 알림보다 먼저 도착할 수 있다.
-        if (status == OrderStatus.AWAITING_PAYMENT || status == OrderStatus.REFUND_PENDING) {
+        if (canStartInventoryRefund() || status == OrderStatus.REFUND_PENDING) {
             status = switch (outcome) {
                 case SUCCEEDED -> OrderStatus.REFUNDED;
                 case FAILED -> OrderStatus.REFUND_FAILED;
