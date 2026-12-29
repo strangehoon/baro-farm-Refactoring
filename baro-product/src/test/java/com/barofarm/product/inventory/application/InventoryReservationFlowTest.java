@@ -7,6 +7,7 @@ import static org.mockito.Mockito.doAnswer;
 
 import com.barofarm.exception.CustomException;
 import com.barofarm.product.config.ProductPersistenceConfig;
+import com.barofarm.product.inventory.application.dto.request.InventoryCancelCommand;
 import com.barofarm.product.inventory.application.dto.request.InventoryReserveCommand;
 import com.barofarm.product.inventory.domain.Inventory;
 import com.barofarm.product.inventory.domain.InventoryOutboxEvent;
@@ -20,7 +21,7 @@ import com.barofarm.product.inventory.infrastructure.InventoryRepositoryAdapter;
 import com.barofarm.product.inventory.infrastructure.InventoryReservationJpaRepository;
 import com.barofarm.product.inventory.infrastructure.InventoryReservationRepositoryAdapter;
 import com.barofarm.product.inventory.infrastructure.kafka.consumer.InventoryCancelRequestedConsumer;
-import com.barofarm.product.inventory.infrastructure.kafka.consumer.PaymentCancelRequestedConsumer;
+import com.barofarm.product.inventory.infrastructure.kafka.consumer.PaymentCanceledConsumer;
 import com.barofarm.product.inventory.infrastructure.kafka.consumer.PaymentConfirmedConsumer;
 import com.barofarm.product.inventory.infrastructure.kafka.consumer.dto.PaymentCanceledEvent;
 import com.barofarm.product.inventory.infrastructure.kafka.consumer.dto.PaymentConfirmedEvent;
@@ -55,7 +56,7 @@ import org.springframework.transaction.annotation.Transactional;
 @ImportAutoConfiguration(JacksonAutoConfiguration.class)
 @Import({ProductPersistenceConfig.class, InventoryFacadeService.class, InventoryService.class,
     InventoryRepositoryAdapter.class, InventoryReservationRepositoryAdapter.class,
-    InventoryOutboxEventRepositoryAdapter.class, PaymentConfirmedConsumer.class, PaymentCancelRequestedConsumer.class,
+    InventoryOutboxEventRepositoryAdapter.class, PaymentConfirmedConsumer.class, PaymentCanceledConsumer.class,
     InventoryCancelRequestedConsumer.class})
 @Transactional(propagation = Propagation.NOT_SUPPORTED)
 class InventoryReservationFlowTest {
@@ -67,7 +68,7 @@ class InventoryReservationFlowTest {
     @MockitoSpyBean private InventoryOutboxEventRepositoryAdapter outboxAdapter;
     @Autowired private PaymentConfirmedConsumer confirmed;
     @Autowired private InventoryCancelRequestedConsumer expiration;
-    @Autowired private PaymentCancelRequestedConsumer canceled;
+    @Autowired private PaymentCanceledConsumer canceled;
 
     private final UUID orderId = UUID.randomUUID();
 
@@ -91,6 +92,20 @@ class InventoryReservationFlowTest {
     @Nested
     @DisplayName("재고 예약과 확정")
     class Reservation {
+        @Test
+        @DisplayName("예약이 없는 주문을 취소해도 다른 주문의 예약 재고는 유지된다")
+        void cancelMissingReservation() {
+            Inventory stock = inventories.save(Inventory.of(UUID.randomUUID(), 2L, 1));
+            inventoryService.reserveInventory(new InventoryReserveCommand(orderId, List.of(line(stock, 1))));
+
+            inventoryService.cancelInventory(InventoryCancelCommand.of(UUID.randomUUID()));
+
+            assertStock(stock, 2, 1);
+            assertThat(reservations.findAllByOrderId(orderId))
+                .extracting(InventoryReservation::getInventoryReservationStatus)
+                .containsExactly(InventoryReservationStatus.RESERVED);
+        }
+
         @ParameterizedTest
         @ValueSource(booleans = {true, false})
         @DisplayName("주문 만료 요청이 결제 승인 전후 어느 때 도착해도 재고가 원복된다")

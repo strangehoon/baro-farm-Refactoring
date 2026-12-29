@@ -80,7 +80,7 @@ class PaymentConfirmedConsumerTransactionTest {
         var failure = new ObjectOptimisticLockingFailureException("cancel conflict", null);
         doThrow(failure).when(service).cancelInventory(any());
         var release = new InventoryCancelRequestedConsumer(service, outbox, mapper);
-        var cancel = new PaymentCancelRequestedConsumer(service, outbox, mapper);
+        var cancel = new PaymentCanceledConsumer(service, outbox, mapper);
         var request = new InventoryCancelRequestedConsumer.CancelRequest(UUID.randomUUID(), orderId, "PAYMENT_FAILED");
 
         assertThatThrownBy(() -> release.handle(request)).isSameAs(failure);

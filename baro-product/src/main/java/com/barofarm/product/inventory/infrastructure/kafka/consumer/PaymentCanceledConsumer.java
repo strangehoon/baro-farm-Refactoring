@@ -19,7 +19,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 @Component
 @RequiredArgsConstructor
-public class PaymentCancelRequestedConsumer {
+public class PaymentCanceledConsumer {
 
     private final InventoryService inventoryService;
     private final InventoryOutboxEventRepository inventoryOutboxEventRepository;

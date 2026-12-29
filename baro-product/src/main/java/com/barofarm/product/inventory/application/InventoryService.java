@@ -1,15 +1,12 @@
 package com.barofarm.product.inventory.application;
 
 import static com.barofarm.product.inventory.exception.InventoryErrorCode.ALREADY_CANCELED;
-import static com.barofarm.product.inventory.exception.InventoryErrorCode.INVALID_REQUEST;
-import static com.barofarm.product.inventory.exception.InventoryErrorCode.INVENTORY_HAS_ACTIVE_RESERVATIONS;
 import static com.barofarm.product.inventory.exception.InventoryErrorCode.INVENTORY_NOT_FOUND;
 import static com.barofarm.product.inventory.exception.InventoryErrorCode.INVENTORY_RESERVATION_NOT_FOUND;
 
 import com.barofarm.exception.CustomException;
 import com.barofarm.product.inventory.application.dto.request.InventoryCancelCommand;
 import com.barofarm.product.inventory.application.dto.request.InventoryConfirmCommand;
-import com.barofarm.product.inventory.application.dto.request.InventoryCreateCommand;
 import com.barofarm.product.inventory.application.dto.request.InventoryReserveCommand;
 import com.barofarm.product.inventory.domain.Inventory;
 import com.barofarm.product.inventory.domain.InventoryRepository;
@@ -85,19 +82,8 @@ public class InventoryService {
 
     @Transactional
     public void cancelInventory(InventoryCancelCommand command) {
-
         List<InventoryReservation> reservations =
             inventoryReservationRepository.findAllByOrderId(command.orderId());
-
-        if (reservations.isEmpty()) {
-            return;
-        }
-
-        boolean allCanceled = reservations.stream()
-            .allMatch(r -> r.getInventoryReservationStatus() == InventoryReservationStatus.CANCELED);
-        if (allCanceled) {
-            return;
-        }
 
         for (InventoryReservation inventoryReservation : reservations) {
             InventoryReservationStatus reservationStatus =
@@ -116,66 +102,5 @@ public class InventoryService {
             }
             inventoryReservation.markCancel();
         }
-    }
-
-    @Transactional
-    public UUID createInventory(InventoryCreateCommand command) {
-        Inventory inventory = Inventory.of(
-            command.productId(),
-            command.quantity(),
-            command.unit()
-        );
-        Inventory saved = inventoryRepository.save(inventory);
-        return saved.getId();
-    }
-
-    @Transactional
-    public void deleteInventory(UUID inventoryId) {
-        Inventory inventory = inventoryRepository.findById(inventoryId)
-            .orElseThrow(() -> new CustomException(INVENTORY_NOT_FOUND));
-
-        if (inventory.getReservedQuantity() > 0) {
-            throw new CustomException(INVENTORY_HAS_ACTIVE_RESERVATIONS);
-        }
-
-        inventoryRepository.delete(inventory);
-    }
-
-    @Transactional
-    public void replaceInventories(UUID productId, List<InventoryCreateCommand> commands) {
-        List<Inventory> existing = inventoryRepository.findAllByProductId(productId);
-        boolean hasReserved = existing.stream().anyMatch(inv -> inv.getReservedQuantity() > 0);
-        if (hasReserved) {
-            throw new CustomException(INVENTORY_HAS_ACTIVE_RESERVATIONS);
-        }
-
-        inventoryRepository.deleteAllByProductId(productId);
-
-        if (commands == null || commands.isEmpty()) {
-            return;
-        }
-
-        for (InventoryCreateCommand command : commands) {
-            if (command == null || !productId.equals(command.productId())) {
-                throw new CustomException(INVALID_REQUEST);
-            }
-            createInventory(command);
-        }
-    }
-
-    @Transactional
-    public void deleteInventoriesByProductId(UUID productId) {
-        List<Inventory> existing = inventoryRepository.findAllByProductId(productId);
-        boolean hasReserved = existing.stream().anyMatch(inv -> inv.getReservedQuantity() > 0);
-        if (hasReserved) {
-            throw new CustomException(INVENTORY_HAS_ACTIVE_RESERVATIONS);
-        }
-        inventoryRepository.deleteAllByProductId(productId);
-    }
-
-    @Transactional(readOnly = true)
-    public Inventory getInventory(UUID inventoryId) {
-        return inventoryRepository.findById(inventoryId)
-            .orElseThrow(() -> new CustomException(INVENTORY_NOT_FOUND));
     }
 }

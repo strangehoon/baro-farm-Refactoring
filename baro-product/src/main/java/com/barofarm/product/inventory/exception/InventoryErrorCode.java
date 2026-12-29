@@ -16,7 +16,6 @@ public enum InventoryErrorCode implements BaseErrorCode {
     OUTBOX_SERIALIZATION_FAILED(HttpStatus.INTERNAL_SERVER_ERROR, "재고 이벤트 직렬화에 실패했습니다."),
     INVENTORY_RESERVATION_NOT_FOUND(HttpStatus.NOT_FOUND, "해당 상품의 재고 정보가 존재하지 않습니다."),
     ALREADY_CANCELED(HttpStatus.CONFLICT, "이미 취소된 재고 예약입니다."),
-    INVENTORY_HAS_ACTIVE_RESERVATIONS(HttpStatus.CONFLICT, "해당 재고에 활성화된 예약이 있어 삭제할 수 없습니다."),
     RESERVATION_RETRY_EXCEEDED(HttpStatus.CONFLICT,"재고 예약 처리 중 동시성 충돌이 반복적으로 발생했습니다.");
 
     private final HttpStatus status;
