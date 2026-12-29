@@ -19,6 +19,7 @@ import com.barofarm.product.inventory.infrastructure.InventoryOutboxEventReposit
 import com.barofarm.product.inventory.infrastructure.InventoryRepositoryAdapter;
 import com.barofarm.product.inventory.infrastructure.InventoryReservationJpaRepository;
 import com.barofarm.product.inventory.infrastructure.InventoryReservationRepositoryAdapter;
+import com.barofarm.product.inventory.infrastructure.kafka.consumer.InventoryCancelRequestedConsumer;
 import com.barofarm.product.inventory.infrastructure.kafka.consumer.PaymentCancelRequestedConsumer;
 import com.barofarm.product.inventory.infrastructure.kafka.consumer.PaymentConfirmedConsumer;
 import com.barofarm.product.inventory.infrastructure.kafka.consumer.dto.PaymentCanceledEvent;
@@ -29,6 +30,8 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.ImportAutoConfiguration;
 import org.springframework.boot.autoconfigure.jackson.JacksonAutoConfiguration;
@@ -52,7 +55,8 @@ import org.springframework.transaction.annotation.Transactional;
 @ImportAutoConfiguration(JacksonAutoConfiguration.class)
 @Import({ProductPersistenceConfig.class, InventoryFacadeService.class, InventoryService.class,
     InventoryRepositoryAdapter.class, InventoryReservationRepositoryAdapter.class,
-    InventoryOutboxEventRepositoryAdapter.class, PaymentConfirmedConsumer.class, PaymentCancelRequestedConsumer.class})
+    InventoryOutboxEventRepositoryAdapter.class, PaymentConfirmedConsumer.class, PaymentCancelRequestedConsumer.class,
+    InventoryCancelRequestedConsumer.class})
 @Transactional(propagation = Propagation.NOT_SUPPORTED)
 class InventoryReservationFlowTest {
     @Autowired private InventoryService inventoryService;
@@ -62,6 +66,7 @@ class InventoryReservationFlowTest {
     @Autowired private InventoryOutboxEventJpaRepository outbox;
     @MockitoSpyBean private InventoryOutboxEventRepositoryAdapter outboxAdapter;
     @Autowired private PaymentConfirmedConsumer confirmed;
+    @Autowired private InventoryCancelRequestedConsumer expiration;
     @Autowired private PaymentCancelRequestedConsumer canceled;
 
     private final UUID orderId = UUID.randomUUID();
@@ -86,6 +91,34 @@ class InventoryReservationFlowTest {
     @Nested
     @DisplayName("재고 예약과 확정")
     class Reservation {
+        @ParameterizedTest
+        @ValueSource(booleans = {true, false})
+        @DisplayName("주문 만료 요청이 결제 승인 전후 어느 때 도착해도 재고가 원복된다")
+        void restoreExpiredReservation(boolean expirationFirst) {
+            Inventory stock = inventories.save(Inventory.of(UUID.randomUUID(), 1L, 1));
+            inventoryService.reserveInventory(new InventoryReserveCommand(orderId, List.of(line(stock, 1))));
+            var cancel = new InventoryCancelRequestedConsumer.CancelRequest(
+                UUID.randomUUID(), orderId, "AWAITING_PAYMENT_EXPIRED");
+            var payment = new PaymentConfirmedEvent(orderId, 3000L);
+
+            if (expirationFirst) {
+                expiration.handle(cancel);
+                confirmed.handle(payment);
+            } else {
+                confirmed.handle(payment);
+                assertStock(stock, 0, 0);
+                expiration.handle(cancel);
+            }
+
+            assertStock(stock, 1, 0);
+            assertThat(reservations.findAllByOrderId(orderId))
+                .extracting(InventoryReservation::getInventoryReservationStatus)
+                .containsExactly(InventoryReservationStatus.CANCELED);
+            assertThat(outbox.findAll()).extracting(InventoryOutboxEvent::getTopic)
+                .containsExactlyInAnyOrder("inventory-canceled",
+                    expirationFirst ? "inventory-confirmed-fail" : "inventory-confirmed");
+        }
+
         @Test
         @DisplayName("커밋 시 버전 충돌은 재고와 아웃박스를 함께 롤백하고 메시지 재처리 시 한 번만 확정한다")
         void replayAfterCommitConflict() {

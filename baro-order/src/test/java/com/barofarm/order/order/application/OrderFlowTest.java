@@ -275,6 +275,62 @@ class OrderFlowTest {
     @DisplayName("주문 취소와 만료")
     class Cancellation {
 
+        @RepeatedTest(10)
+        @DisplayName("주문 만료와 재고 확정이 동시에 실행되면 주문 확정과 환불 요청 중 하나만 저장된다")
+        void raceExpirationAndConfirmation() throws Exception {
+            UUID id = place(1).orderId();
+            CyclicBarrier start = new CyclicBarrier(2);
+            boolean expired;
+            try (var executor = Executors.newFixedThreadPool(2)) {
+                var expiration = executor.submit(() -> {
+                    start.await(10, TimeUnit.SECONDS);
+                    return service.beginExpiration(id);
+                });
+                var confirmation = executor.submit(() -> {
+                    start.await(10, TimeUnit.SECONDS);
+                    confirmed.handle(new InventoryConfirmedEvent(id, 3000L));
+                    return null;
+                });
+                expired = expiration.get(30, TimeUnit.SECONDS);
+                confirmation.get(30, TimeUnit.SECONDS);
+            }
+
+            assertExpirationOutcome(id, expired);
+        }
+
+        @ParameterizedTest
+        @CsvSource({"true", "false"})
+        @DisplayName("만료와 재고 확정 중 먼저 처리된 요청에 따라 환불 또는 주문 확정으로 끝난다")
+        void verifyBothProcessingOrders(boolean expirationFirst) {
+            UUID id = place(1).orderId();
+            var event = new InventoryConfirmedEvent(id, 3000L);
+            if (expirationFirst) {
+                assertThat(service.beginExpiration(id)).isTrue();
+                confirmed.handle(event);
+            } else {
+                confirmed.handle(event);
+                assertThat(service.beginExpiration(id)).isFalse();
+            }
+
+            assertExpirationOutcome(id, expirationFirst);
+        }
+
+        private void assertExpirationOutcome(UUID id, boolean expirationStarted) {
+            if (!expirationStarted) {
+                assertThat(status(id)).isEqualTo(OrderStatus.CONFIRMED);
+                assertThat(outbox.findAll()).extracting(OrderOutboxEvent::getTopic).containsExactly("order-confirmed");
+                return;
+            }
+
+            assertThat(status(id)).isEqualTo(OrderStatus.EXPIRATION_PENDING);
+            assertThat(outbox.findAll()).extracting(OrderOutboxEvent::getTopic)
+                .containsExactlyInAnyOrder("inventory-cancel-requested", "inventory-confirmed-fail");
+            inventoryFailure.handle(new InventoryConfirmedFailEvent(id, 3000L));
+            inventoryFailure.handleRefundResult(new InventoryRefundResult(id, InventoryRefundResult.Outcome.SUCCEEDED));
+            canceled.handle(new InventoryCanceledEvent(id));
+            assertThat(status(id)).isEqualTo(OrderStatus.REFUNDED);
+        }
+
         @RepeatedTest(5)
         @DisplayName("동시에 같은 주문을 취소해도 취소 요청 이벤트는 한 건만 저장된다")
         void concurrentCancellation() throws Exception {

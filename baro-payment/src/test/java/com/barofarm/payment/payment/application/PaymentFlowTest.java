@@ -20,6 +20,8 @@ import com.barofarm.payment.payment.infrastructure.PaymentJpaRepository;
 import com.barofarm.payment.payment.infrastructure.PaymentOutboxEventJpaRepository;
 import com.barofarm.payment.payment.infrastructure.PaymentOutboxEventRepositoryAdapter;
 import com.barofarm.payment.payment.infrastructure.PaymentRepositoryAdapter;
+import com.barofarm.payment.payment.infrastructure.kafka.consumer.InventoryConfirmedFailEventConsumer;
+import com.barofarm.payment.payment.infrastructure.kafka.consumer.dto.InventoryConfirmedFailEvent;
 import com.barofarm.payment.payment.infrastructure.rest.TossPaymentClient;
 import com.barofarm.payment.payment.infrastructure.rest.TossPaymentUncertainException;
 import com.barofarm.payment.payment.infrastructure.rest.dto.TossPaymentResponse;
@@ -257,7 +259,7 @@ class PaymentFlowTest {
             approve();
             when(toss.refund(any())).thenReturn(response("CANCELED"));
 
-            refunds.refund(orderId, false);
+            new InventoryConfirmedFailEventConsumer(refunds).handle(new InventoryConfirmedFailEvent(orderId, 3000L));
 
             assertThat(storedPayment().getStatus()).isEqualTo(PaymentStatus.REFUNDED);
             assertThat(storedPayment().getRefundState()).isEqualTo("SUCCEEDED");
