@@ -12,37 +12,11 @@ public class TossPaymentProperties {
      */
     private String secretKey;
 
-    /**
-     * 프론트 성공 리다이렉트 URL.
-     */
-    private String successUrl;
-
-    /**
-     * 프론트 실패 리다이렉트 URL.
-     */
-    private String failUrl;
-
     public String getSecretKey() {
         return secretKey;
     }
 
     public void setSecretKey(String secretKey) {
         this.secretKey = secretKey;
-    }
-
-    public String getSuccessUrl() {
-        return successUrl;
-    }
-
-    public void setSuccessUrl(String successUrl) {
-        this.successUrl = successUrl;
-    }
-
-    public String getFailUrl() {
-        return failUrl;
-    }
-
-    public void setFailUrl(String failUrl) {
-        this.failUrl = failUrl;
     }
 }

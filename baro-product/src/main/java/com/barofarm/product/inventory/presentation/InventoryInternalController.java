@@ -2,7 +2,6 @@ package com.barofarm.product.inventory.presentation;
 
 import com.barofarm.dto.ResponseDto;
 import com.barofarm.product.inventory.application.InventoryFacadeService;
-import com.barofarm.product.inventory.application.InventoryService;
 import com.barofarm.product.inventory.presentation.dto.InventoryCancelRequest;
 import com.barofarm.product.inventory.presentation.dto.InventoryReserveRequest;
 import jakarta.validation.Valid;
@@ -20,7 +19,6 @@ import org.springframework.web.bind.annotation.RestController;
 public class InventoryInternalController {
 
     private final InventoryFacadeService inventoryFacadeService;
-    private final InventoryService inventoryService;
 
     @PostMapping("/reserve")
     public ResponseDto<Void> reserveInventory(@Valid @RequestBody InventoryReserveRequest request) {
