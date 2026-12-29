@@ -13,166 +13,91 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import com.barofarm.exception.CustomException;
 import com.barofarm.product.inventory.application.InventoryFacadeService;
 import com.barofarm.product.inventory.application.InventoryService;
+import com.barofarm.product.inventory.application.dto.request.InventoryCancelCommand;
 import com.barofarm.product.inventory.domain.InventoryOutboxEvent;
 import com.barofarm.product.inventory.domain.InventoryOutboxEventRepository;
 import com.barofarm.product.inventory.exception.InventoryErrorCode;
+import com.barofarm.product.inventory.infrastructure.kafka.consumer.dto.PaymentCanceledEvent;
 import com.barofarm.product.inventory.infrastructure.kafka.consumer.dto.PaymentConfirmedEvent;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.UUID;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
-import org.springframework.context.annotation.AnnotationConfigApplicationContext;
-import org.springframework.context.annotation.Bean;
-import org.springframework.context.annotation.Configuration;
+import org.springframework.dao.CannotAcquireLockException;
 import org.springframework.orm.ObjectOptimisticLockingFailureException;
-import org.springframework.transaction.TransactionDefinition;
-import org.springframework.transaction.annotation.EnableTransactionManagement;
-import org.springframework.transaction.support.AbstractPlatformTransactionManager;
-import org.springframework.transaction.support.DefaultTransactionStatus;
-import org.springframework.transaction.support.SmartTransactionObject;
 
 class PaymentConfirmedConsumerTransactionTest {
+    private final InventoryService service = mock(InventoryService.class);
+    private final InventoryFacadeService facade = new InventoryFacadeService(service);
+    private final InventoryOutboxEventRepository outbox = mock(InventoryOutboxEventRepository.class);
+    private final ObjectMapper mapper = new ObjectMapper();
+    private final PaymentConfirmedConsumer consumer = new PaymentConfirmedConsumer(facade, mapper, outbox);
+    private final UUID orderId = UUID.randomUUID();
+    private final PaymentConfirmedEvent event = new PaymentConfirmedEvent(orderId, 100L);
 
     @Test
-    @DisplayName("재고 확정 충돌이 반복되면 예약과 Outbox를 유지하고 예외를 Kafka로 전달한다")
-    void exhaustedConflictsPropagateWithoutCancelingOrPublishing() {
-        try (AnnotationConfigApplicationContext context =
-                 new AnnotationConfigApplicationContext(TestConfiguration.class)) {
-            InventoryService inventoryService = context.getBean(InventoryService.class);
-            PaymentConfirmedConsumer consumer = context.getBean(PaymentConfirmedConsumer.class);
-            PaymentConfirmedEvent event = new PaymentConfirmedEvent(UUID.randomUUID(), 100L);
-            doThrow(new ObjectOptimisticLockingFailureException("inventory conflict", null))
-                .when(inventoryService).confirmInventory(any());
+    @DisplayName("재고 확정 락 충돌은 한 번만 시도하고 보상 없이 Kafka에 전파한다")
+    void propagateLockConflict() {
+        var failure = new ObjectOptimisticLockingFailureException("inventory conflict", null);
+        doThrow(failure).when(service).confirmInventory(any());
 
-            assertThatThrownBy(() -> consumer.handle(event))
-                .isInstanceOfSatisfying(CustomException.class, exception ->
-                    assertThat(exception.getErrorCode()).isEqualTo(InventoryErrorCode.RESERVATION_RETRY_EXCEEDED));
-
-            verify(inventoryService, times(3)).confirmInventory(any());
-            verify(inventoryService, never()).cancelInventory(any());
-            verifyNoInteractions(context.getBean(InventoryOutboxEventRepository.class));
-        }
+        assertThatThrownBy(() -> consumer.handle(event)).isSameAs(failure);
+        verify(service).confirmInventory(any());
+        verify(service, never()).cancelInventory(any());
+        verifyNoInteractions(outbox);
     }
 
     @Test
-    void inventoryFailureSavesFailureEventAndCommitsConsumerTransaction() {
-        try (AnnotationConfigApplicationContext context =
-                 new AnnotationConfigApplicationContext(TestConfiguration.class)) {
-            InventoryService inventoryService = context.getBean(InventoryService.class);
-            InventoryOutboxEventRepository outboxRepository =
-                context.getBean(InventoryOutboxEventRepository.class);
-            PaymentConfirmedConsumer consumer = context.getBean(PaymentConfirmedConsumer.class);
+    @DisplayName("예약 내역이 없으면 해제를 시도하고 재고 확정 실패 이벤트를 저장한다")
+    void compensateMissingReservation() {
+        doThrow(new CustomException(InventoryErrorCode.INVENTORY_RESERVATION_NOT_FOUND))
+            .when(service).confirmInventory(any());
 
-            doThrow(new CustomException(InventoryErrorCode.INVENTORY_RESERVATION_NOT_FOUND))
-                .when(inventoryService).confirmInventory(any());
+        consumer.handle(event);
 
-            consumer.handle(new PaymentConfirmedEvent(UUID.randomUUID(), 100L));
-
-            ArgumentCaptor<InventoryOutboxEvent> eventCaptor = ArgumentCaptor.forClass(InventoryOutboxEvent.class);
-            verify(outboxRepository).save(eventCaptor.capture());
-            verify(inventoryService).cancelInventory(any());
-            assertThat(eventCaptor.getValue().getTopic()).isEqualTo("inventory-confirmed-fail");
-        }
+        var captor = ArgumentCaptor.forClass(InventoryOutboxEvent.class);
+        verify(outbox).save(captor.capture());
+        verify(service).cancelInventory(InventoryCancelCommand.of(orderId));
+        assertThat(captor.getValue().getTopic()).isEqualTo("inventory-confirmed-fail");
     }
 
-    @Configuration
-    @EnableTransactionManagement
-    static class TestConfiguration {
+    @Test
+    @DisplayName("보상 중 락 충돌은 실패 이벤트 저장 없이 Kafka에 전파한다")
+    void propagateCompensationFailure() {
+        doThrow(new CustomException(InventoryErrorCode.INSUFFICIENT_STOCK)).when(service).confirmInventory(any());
+        var failure = new ObjectOptimisticLockingFailureException("cancel conflict", null);
+        doThrow(failure).when(service).cancelInventory(any());
 
-        @Bean
-        InventoryService inventoryService() {
-            return mock(InventoryService.class);
-        }
-
-        @Bean
-        InventoryOutboxEventRepository inventoryOutboxEventRepository() {
-            return mock(InventoryOutboxEventRepository.class);
-        }
-
-        @Bean
-        ObjectMapper objectMapper() {
-            return new ObjectMapper();
-        }
-
-        @Bean
-        RecordingTransactionManager transactionManager() {
-            return new RecordingTransactionManager();
-        }
-
-        @Bean
-        InventoryFacadeService inventoryFacadeService(InventoryService inventoryService) {
-            return new InventoryFacadeService(inventoryService);
-        }
-
-        @Bean
-        PaymentConfirmedConsumer paymentConfirmedConsumer(
-            InventoryFacadeService inventoryFacadeService,
-            ObjectMapper objectMapper,
-            InventoryOutboxEventRepository inventoryOutboxEventRepository
-        ) {
-            return new PaymentConfirmedConsumer(
-                inventoryFacadeService,
-                objectMapper,
-                inventoryOutboxEventRepository
-            );
-        }
+        assertThatThrownBy(() -> consumer.handle(event)).isSameAs(failure);
+        verify(service).cancelInventory(any());
+        verifyNoInteractions(outbox);
     }
 
-    static class RecordingTransactionManager extends AbstractPlatformTransactionManager {
+    @Test
+    @DisplayName("재고 해제와 결제 취소 컨슈머는 각각 한 번만 취소를 시도한다")
+    void propagateCancelConflicts() {
+        var failure = new ObjectOptimisticLockingFailureException("cancel conflict", null);
+        doThrow(failure).when(service).cancelInventory(any());
+        var release = new InventoryCancelRequestedConsumer(service, outbox, mapper);
+        var cancel = new PaymentCancelRequestedConsumer(service, outbox, mapper);
+        var request = new InventoryCancelRequestedConsumer.CancelRequest(UUID.randomUUID(), orderId, "PAYMENT_FAILED");
 
-        private final ThreadLocal<TestTransaction> current = new ThreadLocal<>();
-
-        @Override
-        protected Object doGetTransaction() {
-            TestTransaction transaction = current.get();
-            return transaction == null ? new TestTransaction() : transaction;
-        }
-
-        @Override
-        protected boolean isExistingTransaction(Object transaction) {
-            return ((TestTransaction) transaction).active;
-        }
-
-        @Override
-        protected void doBegin(Object transaction, TransactionDefinition definition) {
-            TestTransaction testTransaction = (TestTransaction) transaction;
-            testTransaction.active = true;
-            current.set(testTransaction);
-        }
-
-        @Override
-        protected void doCommit(DefaultTransactionStatus status) {
-        }
-
-        @Override
-        protected void doRollback(DefaultTransactionStatus status) {
-            ((TestTransaction) status.getTransaction()).active = false;
-            current.remove();
-        }
-
-        @Override
-        protected void doSetRollbackOnly(DefaultTransactionStatus status) {
-            ((TestTransaction) status.getTransaction()).rollbackOnly = true;
-        }
-
-        @Override
-        protected void doCleanupAfterCompletion(Object transaction) {
-            current.remove();
-        }
+        assertThatThrownBy(() -> release.handle(request)).isSameAs(failure);
+        assertThatThrownBy(() -> cancel.handle(new PaymentCanceledEvent(orderId, 100L))).isSameAs(failure);
+        verify(service, times(2)).cancelInventory(InventoryCancelCommand.of(orderId));
+        verifyNoInteractions(outbox);
     }
 
-    static class TestTransaction implements SmartTransactionObject {
-        private boolean active;
-        private boolean rollbackOnly;
+    @Test
+    @DisplayName("HTTP 취소는 락 충돌과 데드락을 포함해 최대 세 번 시도한다")
+    void retryHttpCancellation() {
+        var command = InventoryCancelCommand.of(orderId);
+        doThrow(new CannotAcquireLockException("deadlock"))
+            .doThrow(new ObjectOptimisticLockingFailureException("conflict", null))
+            .doNothing().when(service).cancelInventory(command);
 
-        @Override
-        public boolean isRollbackOnly() {
-            return rollbackOnly;
-        }
-
-        @Override
-        public void flush() {
-        }
+        facade.cancelInventory(command);
+        verify(service, times(3)).cancelInventory(command);
     }
 }

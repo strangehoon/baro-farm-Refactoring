@@ -2,6 +2,8 @@ package com.barofarm.product.inventory.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doAnswer;
 
 import com.barofarm.exception.CustomException;
 import com.barofarm.product.config.ProductPersistenceConfig;
@@ -34,7 +36,9 @@ import org.springframework.boot.test.autoconfigure.jdbc.AutoConfigureTestDatabas
 import org.springframework.boot.test.autoconfigure.orm.jpa.DataJpaTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -56,6 +60,7 @@ class InventoryReservationFlowTest {
     @Autowired private InventoryJpaRepository inventories;
     @Autowired private InventoryReservationJpaRepository reservations;
     @Autowired private InventoryOutboxEventJpaRepository outbox;
+    @MockitoSpyBean private InventoryOutboxEventRepositoryAdapter outboxAdapter;
     @Autowired private PaymentConfirmedConsumer confirmed;
     @Autowired private PaymentCancelRequestedConsumer canceled;
 
@@ -81,6 +86,32 @@ class InventoryReservationFlowTest {
     @Nested
     @DisplayName("재고 예약과 확정")
     class Reservation {
+        @Test
+        @DisplayName("커밋 시 버전 충돌은 재고와 아웃박스를 함께 롤백하고 메시지 재처리 시 한 번만 확정한다")
+        void replayAfterCommitConflict() {
+            Inventory stock = inventories.save(Inventory.of(UUID.randomUUID(), 3L, 1));
+            inventoryService.reserveInventory(new InventoryReserveCommand(orderId, List.of(line(stock, 2))));
+            var event = new PaymentConfirmedEvent(orderId, 3000L);
+            // 첫 처리에서만 영속성 컨텍스트가 읽은 버전과 DB 버전을 다르게 만든다.
+            doAnswer(invocation -> {
+                jdbc.update("update inventory set version = version + 1 where id = uuid_to_bin(?)",
+                    stock.getId().toString());
+                return invocation.callRealMethod();
+            }).doCallRealMethod().when(outboxAdapter).save(any());
+
+            assertThatThrownBy(() -> confirmed.handle(event)).isInstanceOf(ObjectOptimisticLockingFailureException.class);
+            assertStock(stock, 3, 2);
+            assertThat(reservations.findAllByOrderId(orderId))
+                .extracting(InventoryReservation::getInventoryReservationStatus)
+                .containsExactly(InventoryReservationStatus.RESERVED);
+            assertThat(outbox.count()).isZero();
+
+            confirmed.handle(event);
+            assertStock(stock, 1, 0);
+            assertThat(outbox.findAll()).extracting(InventoryOutboxEvent::getTopic)
+                .containsExactly("inventory-confirmed");
+        }
+
         @Test
         @DisplayName("마지막 한 개를 중복 예약해도 한 건만 생기며 승인 후 차감하고 환불 후 복원한다")
         void reserveConfirmAndRestoreLastItem() {

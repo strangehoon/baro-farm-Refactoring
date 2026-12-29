@@ -1,6 +1,6 @@
 package com.barofarm.product.inventory.infrastructure.kafka.consumer;
 
-import com.barofarm.product.inventory.application.InventoryFacadeService;
+import com.barofarm.product.inventory.application.InventoryService;
 import com.barofarm.product.inventory.application.dto.request.InventoryCancelCommand;
 import com.barofarm.product.inventory.domain.InventoryOutboxEvent;
 import com.barofarm.product.inventory.domain.InventoryOutboxEventRepository;
@@ -22,7 +22,7 @@ import org.springframework.transaction.annotation.Transactional;
 @RequiredArgsConstructor
 @Slf4j
 public class InventoryCancelRequestedConsumer {
-    private final InventoryFacadeService inventoryFacadeService;
+    private final InventoryService inventoryService;
     private final InventoryOutboxEventRepository outboxRepository;
     private final ObjectMapper objectMapper;
 
@@ -38,7 +38,7 @@ public class InventoryCancelRequestedConsumer {
     @RetryableTopic(attempts = "3", backoff = @Backoff(delay = 1000, multiplier = 2))
     @Transactional
     public void handle(CancelRequest event) {
-        inventoryFacadeService.cancelInventory(InventoryCancelCommand.of(event.orderId()));
+        inventoryService.cancelInventory(InventoryCancelCommand.of(event.orderId()));
         if (!"AWAITING_PAYMENT_EXPIRED".equals(event.reason())) {
             return;
         }
