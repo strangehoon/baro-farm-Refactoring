@@ -33,9 +33,14 @@ import com.barofarm.order.order.infrastructure.rest.InventoryClient;
 import com.barofarm.order.order.infrastructure.rest.dto.InventoryReserveRequest;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
+import org.junit.jupiter.api.RepeatedTest;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -269,6 +274,30 @@ class OrderFlowTest {
     @Nested
     @DisplayName("주문 취소와 만료")
     class Cancellation {
+
+        @RepeatedTest(5)
+        @DisplayName("동시에 같은 주문을 취소해도 취소 요청 이벤트는 한 건만 저장된다")
+        void concurrentCancellation() throws Exception {
+            UUID id = place(1).orderId();
+            confirmed.handle(new InventoryConfirmedEvent(id, 3000L));
+            CyclicBarrier start = new CyclicBarrier(2);
+            Callable<OrderStatus> cancel = () -> {
+                start.await(10, TimeUnit.SECONDS);
+                return service.cancelOrder(buyer, id).data().status();
+            };
+
+            try (var executor = Executors.newFixedThreadPool(2)) {
+                var first = executor.submit(cancel);
+                var second = executor.submit(cancel);
+                assertThat(first.get(30, TimeUnit.SECONDS)).isEqualTo(OrderStatus.CANCEL_PENDING);
+                assertThat(second.get(30, TimeUnit.SECONDS)).isEqualTo(OrderStatus.CANCEL_PENDING);
+            }
+
+            assertThat(status(id)).isEqualTo(OrderStatus.CANCEL_PENDING);
+            assertThat(outbox.findAll()).extracting(OrderOutboxEvent::getTopic)
+                .containsExactlyInAnyOrder("order-confirmed", "order-cancel-requested");
+        }
+
         @Test
         @DisplayName("결제 대기 주문은 취소할 수 없고 환불 요청도 만들지 않는다")
         void rejectUnpaidCancellation() {

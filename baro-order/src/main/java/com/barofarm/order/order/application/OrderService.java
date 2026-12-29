@@ -157,7 +157,7 @@ public class OrderService {
 
     @Transactional
     public ResponseDto<OrderCancelInfo> cancelOrder(UUID userId, UUID orderId) {
-        Order order = orderRepository.findById(orderId)
+        Order order = orderRepository.findByIdForUpdate(orderId)
                 .orElseThrow(() -> new CustomException(ORDER_NOT_FOUND));
 
         validateOwner(userId, order);
