@@ -31,8 +31,8 @@ public class PaymentTransactionService {
     private final ObjectMapper objectMapper;
 
     @Transactional
-    public Payment prepareOrderPayment(UUID userId, String paymentKey, UUID orderId, Long amount) {
-        return paymentRepository.save(Payment.pending(userId, paymentKey, orderId, amount));
+    public void prepareOrderPayment(UUID userId, String paymentKey, UUID orderId, Long amount) {
+        paymentRepository.save(Payment.pending(userId, paymentKey, orderId, amount));
     }
 
     @Transactional(readOnly = true)

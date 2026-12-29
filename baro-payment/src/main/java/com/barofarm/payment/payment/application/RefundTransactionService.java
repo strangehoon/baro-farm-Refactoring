@@ -4,7 +4,6 @@ import com.barofarm.event.InventoryRefundResult;
 import com.barofarm.payment.payment.domain.Payment;
 import com.barofarm.payment.payment.domain.PaymentOutboxEvent;
 import com.barofarm.payment.payment.domain.PaymentOutboxEventRepository;
-import com.barofarm.payment.payment.domain.PaymentStatus;
 import com.barofarm.payment.payment.infrastructure.PaymentJpaRepository;
 import com.barofarm.payment.payment.infrastructure.kafka.producer.dto.PaymentCancelFailedEvent;
 import com.barofarm.payment.payment.infrastructure.kafka.producer.dto.PaymentCanceledEvent;
@@ -33,9 +32,6 @@ public class RefundTransactionService {
                 return null;
             }
             throw new IllegalStateException("Payment not found: " + orderId);
-        }
-        if (!"NONE".equals(p.getRefundState()) || p.getStatus() != PaymentStatus.CONFIRMED) {
-            return p;
         }
         p.requestRefund(orderCancel, LocalDateTime.now().plusSeconds(recoveryAgeSeconds));
         return p;
