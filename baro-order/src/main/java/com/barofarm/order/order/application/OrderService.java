@@ -74,6 +74,21 @@ public class OrderService {
         enqueueInventoryCancel(orderId);
     }
 
+    @Transactional
+    public void failAwaitingPayment(UUID orderId, UUID userId, Long amount) {
+        Order order = orderRepository.findByIdForUpdate(orderId)
+            .orElseThrow(() -> new CustomException(ORDER_NOT_FOUND));
+        if (order.getStatus() != OrderStatus.AWAITING_PAYMENT) {
+            return;
+        }
+        validateOwner(userId, order);
+        if (!order.getTotalAmount().equals(amount)) {
+            throw new IllegalStateException("Payment amount does not match order " + orderId);
+        }
+        order.markFailed();
+        enqueueInventoryCancel(orderId, "PAYMENT_FAILED");
+    }
+
     @Transactional(readOnly = true)
     public Optional<OrderCreateInfo> findRequest(UUID userId, UUID requestKey) {
         return orderRepository.findByUserIdAndRequestKey(userId, requestKey)

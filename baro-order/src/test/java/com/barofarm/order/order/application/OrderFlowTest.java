@@ -23,10 +23,12 @@ import com.barofarm.order.order.infrastructure.kafka.consumer.InventoryCanceledC
 import com.barofarm.order.order.infrastructure.kafka.consumer.InventoryConfirmedConsumer;
 import com.barofarm.order.order.infrastructure.kafka.consumer.InventoryConfirmedFailConsumer;
 import com.barofarm.order.order.infrastructure.kafka.consumer.PaymentCancelFailedConsumer;
+import com.barofarm.order.order.infrastructure.kafka.consumer.PaymentFailedConsumer;
 import com.barofarm.order.order.infrastructure.kafka.consumer.dto.InventoryCanceledEvent;
 import com.barofarm.order.order.infrastructure.kafka.consumer.dto.InventoryConfirmedEvent;
 import com.barofarm.order.order.infrastructure.kafka.consumer.dto.InventoryConfirmedFailEvent;
 import com.barofarm.order.order.infrastructure.kafka.consumer.dto.PaymentCancelFailedEvent;
+import com.barofarm.order.order.infrastructure.kafka.consumer.dto.PaymentFailedEvent;
 import com.barofarm.order.order.infrastructure.rest.InventoryClient;
 import com.barofarm.order.order.infrastructure.rest.dto.InventoryReserveRequest;
 import java.util.List;
@@ -52,7 +54,7 @@ import org.springframework.transaction.annotation.Transactional;
 @ImportAutoConfiguration(JacksonAutoConfiguration.class)
 @Import({OrderOrchestrator.class, OrderService.class, OrderRepositoryAdapter.class, OrderItemRepositoryAdapter.class,
     OrderOutboxEventRepositoryAdapter.class, InventoryConfirmedConsumer.class, InventoryCanceledConsumer.class,
-    InventoryConfirmedFailConsumer.class, PaymentCancelFailedConsumer.class})
+    InventoryConfirmedFailConsumer.class, PaymentCancelFailedConsumer.class, PaymentFailedConsumer.class})
 @Transactional(propagation = Propagation.NOT_SUPPORTED)
 class OrderFlowTest {
     @Autowired private OrderOrchestrator checkout;
@@ -63,6 +65,7 @@ class OrderFlowTest {
     @Autowired private InventoryCanceledConsumer canceled;
     @Autowired private InventoryConfirmedFailConsumer inventoryFailure;
     @Autowired private PaymentCancelFailedConsumer cancelFailed;
+    @Autowired private PaymentFailedConsumer paymentFailed;
     @MockitoBean private InventoryClient inventory;
 
     private final UUID buyer = UUID.randomUUID();
@@ -131,6 +134,49 @@ class OrderFlowTest {
                 assertThat(event.getTopic()).isEqualTo("inventory-cancel-requested");
                 assertThat(event.getCorrelationId()).isEqualTo(order.getId().toString());
             });
+        }
+    }
+
+    @Nested
+    @DisplayName("결제 승인 실패")
+    class ApprovalFailure {
+        @Test
+        @DisplayName("실패 이벤트가 중복 도착해도 주문을 실패 처리하고 한 번만 예약 해제를 요청한다")
+        void cancelReservationOnce() {
+            UUID id = place(1).orderId();
+            PaymentFailedEvent failure = new PaymentFailedEvent(id, buyer, 3000L);
+            paymentFailed.handle(failure);
+            paymentFailed.handle(failure);
+
+            assertThat(status(id)).isEqualTo(OrderStatus.FAILED);
+            assertThat(outbox.findAll()).singleElement().satisfies(event -> {
+                assertThat(event.getTopic()).isEqualTo("inventory-cancel-requested");
+                assertThat(event.getCorrelationId()).isEqualTo(id.toString());
+                assertThat(event.getPayload()).contains("PAYMENT_FAILED");
+            });
+        }
+
+        @Test
+        @DisplayName("만료 처리가 먼저 시작되면 기존 취소 요청을 유지한다")
+        void preserveExpiration() {
+            UUID id = place(1).orderId();
+            service.beginExpiration(id);
+            paymentFailed.handle(new PaymentFailedEvent(id, buyer, 3000L));
+            assertThat(status(id)).isEqualTo(OrderStatus.EXPIRATION_PENDING);
+            assertThat(outbox.findAll()).singleElement()
+                .satisfies(event -> assertThat(event.getPayload()).contains("AWAITING_PAYMENT_EXPIRED"));
+        }
+
+        @Test
+        @DisplayName("주문자 또는 결제 금액이 다르면 주문과 예약을 유지한다")
+        void rejectMismatchedFailure() {
+            UUID id = place(1).orderId();
+            assertThatThrownBy(() -> paymentFailed.handle(new PaymentFailedEvent(id, UUID.randomUUID(), 3000L)))
+                .isInstanceOf(CustomException.class);
+            assertThatThrownBy(() -> paymentFailed.handle(new PaymentFailedEvent(id, buyer, 1L)))
+                .isInstanceOf(IllegalStateException.class);
+            assertThat(status(id)).isEqualTo(OrderStatus.AWAITING_PAYMENT);
+            assertThat(outbox.count()).isZero();
         }
     }
 

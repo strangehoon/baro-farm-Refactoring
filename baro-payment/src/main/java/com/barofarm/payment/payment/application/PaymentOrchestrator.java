@@ -6,7 +6,6 @@ import com.barofarm.payment.payment.application.dto.request.TossPaymentConfirmCo
 import com.barofarm.payment.payment.application.dto.response.TossPaymentConfirmInfo;
 import com.barofarm.payment.payment.domain.Payment;
 import com.barofarm.payment.payment.domain.PaymentRepository;
-import com.barofarm.payment.payment.domain.PaymentStatus;
 import com.barofarm.payment.payment.exception.PaymentErrorCode;
 import com.barofarm.payment.payment.infrastructure.rest.TossPaymentClient;
 import com.barofarm.payment.payment.infrastructure.rest.TossPaymentUncertainException;
@@ -56,14 +55,12 @@ public class PaymentOrchestrator {
         catch (TossPaymentUncertainException exception) {
             return reconcile(command.paymentKey());
         }
-        // 명확한 승인 실패는 FAILED로 저장한 뒤 오류를 반환합니다.
+        // 승인 거절이 확정된 경우에만 주문과 재고를 정리한다.
         catch (CustomException exception) {
-            // 토스가 충돌 응답을 보낸 경우
-            if (isConflict(exception)) {
-                return reconcile(command.paymentKey());
+            if (exception.getErrorCode() == PaymentErrorCode.TOSS_PAYMENT_REJECTED) {
+                return transactions.rejectPending(command.paymentKey(), exception.getMessage());
             }
-            transactions.finishPending(command.paymentKey(), PaymentStatus.FAILED, exception.getMessage());
-            throw exception;
+            return reconcile(command.paymentKey());
         }
         return applyConfirmation(command.paymentKey(), response);
     }
@@ -79,9 +76,9 @@ public class PaymentOrchestrator {
     }
 
     private ResponseDto<TossPaymentConfirmInfo> applyConfirmation(String paymentKey, TossPaymentResponse response) {
-        if (isDone(response)) {
+        if (response != null) {
             try {
-                return transactions.confirmOrderPayment(paymentKey, response);
+                return transactions.applyResult(paymentKey, response);
             } catch (RuntimeException exception) {
                 log.warn("Payment completion deferred. paymentKey={}", paymentKey, exception);
             }
@@ -89,20 +86,9 @@ public class PaymentOrchestrator {
         return current(paymentKey);
     }
 
-    private boolean isConflict(CustomException exception) {
-        return exception.getErrorCode() == PaymentErrorCode.TOSS_PAYMENT_CONFLICT;
-    }
-
-    private boolean isDone(TossPaymentResponse response) {
-        return response != null && "DONE".equals(response.status());
-    }
-
     private ResponseDto<TossPaymentConfirmInfo> reconcile(String key) {
         try {
-            TossPaymentResponse found = client.findPayment(key);
-            if (isDone(found)) {
-                return transactions.confirmOrderPayment(key, found);
-            }
+            return applyConfirmation(key, client.findPayment(key));
         } catch (RuntimeException exception) {
             log.warn("Payment result lookup deferred. paymentKey={}", key, exception);
         }

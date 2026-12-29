@@ -6,6 +6,7 @@ import com.barofarm.payment.payment.application.dto.request.TossPaymentRefundCom
 import com.barofarm.payment.payment.config.TossPaymentProperties;
 import com.barofarm.payment.payment.exception.PaymentErrorCode;
 import com.barofarm.payment.payment.infrastructure.rest.dto.TossPaymentResponse;
+import com.fasterxml.jackson.databind.JsonNode;
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
 import java.util.HashMap;
@@ -24,6 +25,7 @@ import org.springframework.retry.support.RetrySynchronizationManager;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.HttpStatusCodeException;
 import org.springframework.web.client.ResourceAccessException;
+import org.springframework.web.client.RestClientException;
 import org.springframework.web.client.RestTemplate;
 
 @Component
@@ -89,29 +91,30 @@ public class TossPaymentClient {
         try {
             return restTemplate.postForObject(CONFIRM_URL, entity, TossPaymentResponse.class);
         } catch (HttpStatusCodeException ex) {
-            HttpStatusCode statusCode = ex.getStatusCode();
-            String responseBody = ex.getResponseBodyAsString();
-
-            // TODO: log 남기기 (선택)
-            log.error("Toss confirm failed. status={}, body={}", statusCode, responseBody, ex);
-
-            if (responseBody != null && responseBody.contains("ALREADY_PROCESSED_PAYMENT")) {
-                throw new CustomException(PaymentErrorCode.TOSS_PAYMENT_CONFLICT);
-            }
-            int status = statusCode.value();
-            if (status == 400) {
-                throw new CustomException(PaymentErrorCode.TOSS_PAYMENT_INVALID_REQUEST);
-            } else if (status == 401) {
-                throw new CustomException(PaymentErrorCode.TOSS_PAYMENT_UNAUTHORIZED);
-            } else if (status == 409) {
-                throw new CustomException(PaymentErrorCode.TOSS_PAYMENT_CONFLICT);
-            } else if (status >= 500) {
+            if (ex.getStatusCode().is5xxServerError()) {
                 throw new CustomException(PaymentErrorCode.TOSS_PAYMENT_SERVER_ERROR);
-            } else {
-                // 그 외 애매한 코드들은 일단 공통 실패로 래핑
-                throw new CustomException(PaymentErrorCode.TOSS_PAYMENT_CONFIRM_FAILED);
             }
+            throw new CustomException(approvalError(ex));
         }
+    }
+
+    // 같은 HTTP 상태에도 승인 거절과 처리 중인 요청이 섞여 있다.
+    private PaymentErrorCode approvalError(HttpStatusCodeException exception) {
+        JsonNode body;
+        try {
+            body = exception.getResponseBodyAs(JsonNode.class);
+        } catch (RestClientException | IllegalStateException unreadable) {
+            return PaymentErrorCode.TOSS_PAYMENT_CONFIRM_FAILED;
+        }
+        String code = body == null ? "" : body.path("code").asText();
+        return switch (code) {
+            case "REJECT_CARD_PAYMENT", "REJECT_CARD_COMPANY", "REJECT_ACCOUNT_PAYMENT",
+                "INVALID_REJECT_CARD", "INVALID_STOPPED_CARD", "INVALID_CARD_EXPIRATION",
+                "INVALID_CARD_LOST_OR_STOLEN", "EXCEED_MAX_PAYMENT_AMOUNT", "EXCEED_MAX_AMOUNT",
+                "EXCEED_MAX_DAILY_PAYMENT_COUNT" -> PaymentErrorCode.TOSS_PAYMENT_REJECTED;
+            case "ALREADY_PROCESSED_PAYMENT", "ALREADY_PROCESSING_REQUEST" -> PaymentErrorCode.TOSS_PAYMENT_CONFLICT;
+            default -> PaymentErrorCode.TOSS_PAYMENT_CONFIRM_FAILED;
+        };
     }
 
     public TossPaymentResponse refund(TossPaymentRefundCommand command) {

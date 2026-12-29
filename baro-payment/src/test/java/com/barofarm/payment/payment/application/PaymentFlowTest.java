@@ -172,13 +172,38 @@ class PaymentFlowTest {
         }
 
         @Test
-        @DisplayName("승인이 명확히 거절되면 실패를 저장하고 재고 확정 이벤트를 만들지 않는다")
+        @DisplayName("승인 거절을 다시 처리해도 실패 결과와 주문 정리 이벤트 한 건만 남는다")
         void denyApproval() {
-            CustomException denial = new CustomException(PaymentErrorCode.TOSS_PAYMENT_INVALID_REQUEST);
+            CustomException denial = new CustomException(PaymentErrorCode.TOSS_PAYMENT_REJECTED);
             when(toss.confirmOrder(command)).thenThrow(denial);
 
-            assertThatThrownBy(() -> checkout.confirmPayment(buyer, command)).isSameAs(denial);
+            assertThat(checkout.confirmPayment(buyer, command).data().status()).isEqualTo(PaymentStatus.FAILED);
+            assertThat(checkout.confirmPayment(buyer, command).data().status()).isEqualTo(PaymentStatus.FAILED);
+            transactions.applyResult(key, response("ABORTED"));
             assertThat(storedPayment().getStatus()).isEqualTo(PaymentStatus.FAILED);
+            assertTopics("payment-failed");
+            assertThat(outbox.findAll().getFirst().getPayload()).contains(orderId.toString(), buyer.toString(), "3000");
+            verify(toss).confirmOrder(command);
+        }
+
+        @Test
+        @DisplayName("처리 중인 요청은 즉시 조회하고, 거절이 확인돼야 실패를 발행한다")
+        void reconcileDeclinedPayment() {
+            when(toss.confirmOrder(command)).thenThrow(new CustomException(PaymentErrorCode.TOSS_PAYMENT_CONFLICT));
+            when(toss.findPayment(key)).thenReturn(response("ABORTED"));
+
+            assertThat(checkout.confirmPayment(buyer, command).data().status()).isEqualTo(PaymentStatus.FAILED);
+            assertTopics("payment-failed");
+        }
+
+        @Test
+        @DisplayName("결과가 불명확하고 조회한 주문이 다르면 실패 처리하지 않는다")
+        void ignoreMismatchedFailure() {
+            when(toss.confirmOrder(command)).thenThrow(new CustomException(PaymentErrorCode.TOSS_PAYMENT_CONFIRM_FAILED));
+            when(toss.findPayment(key)).thenReturn(new TossPaymentResponse(key, UUID.randomUUID().toString(),
+                3000L, "CARD", "EXPIRED", null, null, List.of()));
+
+            assertThat(checkout.confirmPayment(buyer, command).data().status()).isEqualTo(PaymentStatus.PENDING);
             assertTopics();
         }
 
@@ -200,6 +225,8 @@ class PaymentFlowTest {
             assertThat(storedPayment().getStatus()).isEqualTo(expected);
             if (expected == PaymentStatus.CONFIRMED) {
                 assertTopics("payment-confirmed");
+            } else if (expected == PaymentStatus.FAILED) {
+                assertTopics("payment-failed");
             } else {
                 assertTopics();
             }

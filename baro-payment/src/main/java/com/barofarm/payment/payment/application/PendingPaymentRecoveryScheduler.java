@@ -24,13 +24,8 @@ public class PendingPaymentRecoveryScheduler {
                     continue;
                 }
                 TossPaymentResponse response = tossPaymentClient.findPayment(payment.getPaymentKey());
-                if (response != null && "DONE".equals(response.status())) {
-                    transactionService.confirmOrderPayment(payment.getPaymentKey(), response);
-                } else if (response != null && "CANCELED".equals(response.status())) {
-                    transactionService.finishPending(payment.getPaymentKey(), PaymentStatus.REFUNDED, null);
-                } else if (response != null && ("ABORTED".equals(response.status())
-                        || "EXPIRED".equals(response.status()))) {
-                    transactionService.finishPending(payment.getPaymentKey(), PaymentStatus.FAILED, response.status());
+                if (response != null) {
+                    transactionService.applyResult(payment.getPaymentKey(), response);
                 }
             } catch (RuntimeException exception) {
                 log.warn("Pending payment recovery deferred. paymentId={}", payment.getId(), exception);
