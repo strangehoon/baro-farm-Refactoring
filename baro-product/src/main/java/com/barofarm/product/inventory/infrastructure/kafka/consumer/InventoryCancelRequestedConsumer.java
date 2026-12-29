@@ -29,12 +29,9 @@ public class InventoryCancelRequestedConsumer {
     public record CancelRequest(UUID eventId, UUID orderId, String reason) { }
 
     @KafkaListener(topics = "inventory-cancel-requested", groupId = "inventory-service.creation-cancel",
-        properties = {
-            "auto.offset.reset=earliest",
-            "spring.json.value.default.type="
-                + "com.barofarm.product.inventory.infrastructure.kafka.consumer."
-                + "InventoryCancelRequestedConsumer$CancelRequest"
-        })
+        properties = "spring.json.value.default.type="
+            + "com.barofarm.product.inventory.infrastructure.kafka.consumer."
+            + "InventoryCancelRequestedConsumer$CancelRequest")
     @RetryableTopic(attempts = "3", backoff = @Backoff(delay = 1000, multiplier = 2))
     @Transactional
     public void handle(CancelRequest event) {
