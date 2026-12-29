@@ -8,6 +8,4 @@ import org.springframework.data.jpa.repository.JpaRepository;
 public interface InventoryReservationJpaRepository extends JpaRepository<InventoryReservation, UUID> {
 
     List<InventoryReservation> findAllByOrderId(UUID orderId);
-
-    boolean existsByOrderId(UUID orderId);
 }

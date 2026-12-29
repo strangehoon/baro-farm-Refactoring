@@ -75,9 +75,6 @@ public class InventoryReservation {
     }
 
     public void markCancel() {
-        if (this.inventoryReservationStatus == InventoryReservationStatus.CANCELED) {
-            return;
-        }
         this.inventoryReservationStatus = InventoryReservationStatus.CANCELED;
     }
 
