@@ -45,12 +45,8 @@ public class InventoryCanceledConsumer {
     public void handle(InventoryCanceledEvent event) {
         UUID orderId = event.orderId();
 
-        Order order = orderRepository.findById(orderId)
+        Order order = orderRepository.findByIdForUpdate(orderId)
             .orElseThrow(() -> new CustomException(OrderErrorCode.ORDER_NOT_FOUND));
-
-        if (order.getStatus() == OrderStatus.CANCELED) {
-            return;
-        }
 
         if (order.getStatus() == OrderStatus.EXPIRATION_PENDING) {
             order.markExpired();

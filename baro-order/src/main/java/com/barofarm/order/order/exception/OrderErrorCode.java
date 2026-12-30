@@ -14,8 +14,7 @@ public enum OrderErrorCode implements BaseErrorCode {
     ORDER_ACCESS_DENIED(HttpStatus.FORBIDDEN, "해당 주문에 대한 접근 권한이 없습니다."),
     ORDER_NOT_FOUND(HttpStatus.NOT_FOUND, "존재하지 않는 주문 정보입니다."),
     ORDER_NOT_AWAITING_PAYMENT(HttpStatus.CONFLICT, "현재 주문 상태에서는 결제를 시작할 수 없습니다."),
-    ORDER_NOT_CANCELABLE_STATUS(HttpStatus.CONFLICT, "현재 주문 상태에서는 취소할 수 없습니다."),
-    ORDER_ITEM_NOT_FOUND(HttpStatus.NOT_FOUND, "존재하지 않는 주문 상품 정보입니다.");
+    ORDER_NOT_CANCELABLE_STATUS(HttpStatus.CONFLICT, "현재 주문 상태에서는 취소할 수 없습니다.");
 
     private final HttpStatus status;
     private final String message;

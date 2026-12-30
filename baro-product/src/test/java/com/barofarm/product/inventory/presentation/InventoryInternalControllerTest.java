@@ -8,7 +8,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.barofarm.exception.CustomException;
 import com.barofarm.product.inventory.application.InventoryFacadeService;
-import com.barofarm.product.inventory.application.InventoryService;
 import com.barofarm.product.inventory.application.dto.request.InventoryCancelCommand;
 import com.barofarm.product.inventory.application.dto.request.InventoryReserveCommand;
 import com.barofarm.product.inventory.exception.InventoryErrorCode;
@@ -33,7 +32,6 @@ class InventoryInternalControllerTest {
     @Autowired private MockMvc mvc;
     @Autowired private ObjectMapper mapper;
     @MockitoBean private InventoryFacadeService facade;
-    @MockitoBean private InventoryService inventoryService;
 
     @Nested
     @DisplayName("재고 예약")

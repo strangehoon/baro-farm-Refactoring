@@ -41,41 +41,14 @@ public class PaymentConfirmedConsumer {
     @Transactional
     public void handle(PaymentConfirmedEvent event) {
         UUID orderId = event.orderId();
+        boolean confirmed = inventoryFacadeService.confirmForPaymentSaga(orderId);
+        String topic = confirmed ? "inventory-confirmed" : "inventory-confirmed-fail";
+        Object result = confirmed ? InventoryConfirmedEvent.from(event) : InventoryConfirmedFailEvent.from(event);
         try {
-            inventoryFacadeService.confirmForPaymentSaga(orderId);
-
-            String payload =
-                objectMapper.writeValueAsString(InventoryConfirmedEvent.from(event));
-
-            inventoryOutboxEventRepository.save(
-                InventoryOutboxEvent.pending(
-                    "INVENTORY",
-                    orderId.toString(),
-                    "inventory-confirmed",
-                    orderId.toString(),
-                    payload
-                )
-            );
-        } catch (CustomException customException) {
-            if (customException.getErrorCode() == InventoryErrorCode.RESERVATION_RETRY_EXCEEDED) {
-                throw customException;
-            }
-            try {
-                String payload =
-                    objectMapper.writeValueAsString(InventoryConfirmedFailEvent.from(event));
-                inventoryOutboxEventRepository.save(
-                    InventoryOutboxEvent.pending(
-                        "INVENTORY",
-                        orderId.toString(),
-                        "inventory-confirmed-fail",
-                        orderId.toString(),
-                        payload
-                    )
-                );
-            } catch (JsonProcessingException jsonProcessingException) {
-                throw new CustomException(InventoryErrorCode.OUTBOX_SERIALIZATION_FAILED);
-            }
-        } catch (JsonProcessingException jsonProcessingException) {
+            String payload = objectMapper.writeValueAsString(result);
+            inventoryOutboxEventRepository.save(InventoryOutboxEvent.pending(
+                "INVENTORY", orderId.toString(), topic, orderId.toString(), payload));
+        } catch (JsonProcessingException e) {
             throw new CustomException(InventoryErrorCode.OUTBOX_SERIALIZATION_FAILED);
         }
     }

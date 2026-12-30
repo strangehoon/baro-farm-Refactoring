@@ -71,12 +71,16 @@ public class Payment extends BaseEntity {
         return new Payment(userId, paymentKey, orderId, amount);
     }
 
+    public boolean matches(TossPaymentResponse response) {
+        return paymentKey.equals(response.paymentKey()) && orderId.toString().equalsIgnoreCase(response.orderId())
+            && amount.equals(response.totalAmount());
+    }
+
     public void confirm(TossPaymentResponse response) {
         if (!"DONE".equals(response.status())) {
             throw new IllegalArgumentException("Payment is not approved");
         }
-        if (!paymentKey.equals(response.paymentKey()) || !orderId.equals(UUID.fromString(response.orderId()))
-            || !amount.equals(response.totalAmount())) {
+        if (!matches(response)) {
             throw new IllegalArgumentException("Toss payment response does not match pending payment");
         }
         this.status = PaymentStatus.CONFIRMED;

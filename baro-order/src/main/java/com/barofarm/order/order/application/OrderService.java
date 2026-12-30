@@ -1,7 +1,6 @@
 package com.barofarm.order.order.application;
 
 import static com.barofarm.order.order.exception.OrderErrorCode.ORDER_ACCESS_DENIED;
-import static com.barofarm.order.order.exception.OrderErrorCode.ORDER_ITEM_NOT_FOUND;
 import static com.barofarm.order.order.exception.OrderErrorCode.ORDER_NOT_CANCELABLE_STATUS;
 import static com.barofarm.order.order.exception.OrderErrorCode.ORDER_NOT_FOUND;
 import static com.barofarm.order.order.exception.OrderErrorCode.OUTBOX_SERIALIZATION_FAILED;
@@ -13,10 +12,7 @@ import com.barofarm.order.order.application.dto.request.OrderCreateCommand;
 import com.barofarm.order.order.application.dto.response.OrderCancelInfo;
 import com.barofarm.order.order.application.dto.response.OrderCreateInfo;
 import com.barofarm.order.order.application.dto.response.OrderDetailInfo;
-import com.barofarm.order.order.application.dto.response.OrderItemInternalResponse;
 import com.barofarm.order.order.domain.Order;
-import com.barofarm.order.order.domain.OrderItem;
-import com.barofarm.order.order.domain.OrderItemRepository;
 import com.barofarm.order.order.domain.OrderOutboxEvent;
 import com.barofarm.order.order.domain.OrderOutboxEventRepository;
 import com.barofarm.order.order.domain.OrderRepository;
@@ -38,7 +34,6 @@ import org.springframework.transaction.annotation.Transactional;
 public class OrderService {
 
     private final OrderRepository orderRepository;
-    private final OrderItemRepository orderItemRepository;
     private final OrderOutboxEventRepository orderOutboxEventRepository;
     private final ObjectMapper objectMapper;
 
@@ -72,6 +67,21 @@ public class OrderService {
         }
         order.markFailed();
         enqueueInventoryCancel(orderId);
+    }
+
+    @Transactional
+    public void failAwaitingPayment(UUID orderId, UUID userId, Long amount) {
+        Order order = orderRepository.findByIdForUpdate(orderId)
+            .orElseThrow(() -> new CustomException(ORDER_NOT_FOUND));
+        if (order.getStatus() != OrderStatus.AWAITING_PAYMENT) {
+            return;
+        }
+        validateOwner(userId, order);
+        if (!order.getTotalAmount().equals(amount)) {
+            throw new IllegalStateException("Payment amount does not match order " + orderId);
+        }
+        order.markFailed();
+        enqueueInventoryCancel(orderId, "PAYMENT_FAILED");
     }
 
     @Transactional(readOnly = true)
@@ -142,7 +152,7 @@ public class OrderService {
 
     @Transactional
     public ResponseDto<OrderCancelInfo> cancelOrder(UUID userId, UUID orderId) {
-        Order order = orderRepository.findById(orderId)
+        Order order = orderRepository.findByIdForUpdate(orderId)
                 .orElseThrow(() -> new CustomException(ORDER_NOT_FOUND));
 
         validateOwner(userId, order);
@@ -174,14 +184,6 @@ public class OrderService {
             throw new CustomException(OUTBOX_SERIALIZATION_FAILED);
         }
         return ResponseDto.ok(OrderCancelInfo.from(order));
-    }
-
-    @Transactional(readOnly = true)
-    public OrderItemInternalResponse getOrderItem(UUID orderItemId) {
-        OrderItem orderItem = orderItemRepository.findById(orderItemId)
-                .orElseThrow(() -> new CustomException(ORDER_ITEM_NOT_FOUND));
-
-        return OrderItemInternalResponse.from(orderItem);
     }
 
     private void validateOwner(UUID userId, Order order) {

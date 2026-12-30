@@ -11,8 +11,4 @@ public interface InventoryRepository {
     List<Inventory> findAllByProductId(UUID productId);
 
     Inventory save(Inventory inventory);
-
-    void delete(Inventory inventory);
-
-    void deleteAllByProductId(UUID productId);
 }

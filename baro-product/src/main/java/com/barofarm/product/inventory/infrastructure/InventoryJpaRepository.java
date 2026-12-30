@@ -7,6 +7,4 @@ import org.springframework.data.jpa.repository.JpaRepository;
 
 public interface InventoryJpaRepository extends JpaRepository<Inventory, UUID> {
     List<Inventory> findAllByProductId(UUID productId);
-
-    void deleteAllByProductId(UUID productId);
 }

@@ -107,7 +107,7 @@ export default function App() {
           } else if (result.status === 'PENDING') {
             setNotice('결제 확인 중입니다. 주문 내역에서 상태를 확인해 주세요.')
           } else if (result.status === 'FAILED') {
-            setError('결제가 승인되지 않았습니다.')
+            setError('결제가 승인되지 않았습니다. 장바구니에서 다시 주문해 주세요.')
           } else {
             setError('결제가 취소 또는 환불되어 완료되지 않았습니다.')
           }

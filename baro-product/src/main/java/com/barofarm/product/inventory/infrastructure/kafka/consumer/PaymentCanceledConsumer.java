@@ -1,7 +1,7 @@
 package com.barofarm.product.inventory.infrastructure.kafka.consumer;
 
 import com.barofarm.exception.CustomException;
-import com.barofarm.product.inventory.application.InventoryFacadeService;
+import com.barofarm.product.inventory.application.InventoryService;
 import com.barofarm.product.inventory.application.dto.request.InventoryCancelCommand;
 import com.barofarm.product.inventory.domain.InventoryOutboxEvent;
 import com.barofarm.product.inventory.domain.InventoryOutboxEventRepository;
@@ -19,9 +19,9 @@ import org.springframework.transaction.annotation.Transactional;
 
 @Component
 @RequiredArgsConstructor
-public class PaymentCancelRequestedConsumer {
+public class PaymentCanceledConsumer {
 
-    private final InventoryFacadeService inventoryFacadeService;
+    private final InventoryService inventoryService;
     private final InventoryOutboxEventRepository inventoryOutboxEventRepository;
     private final ObjectMapper objectMapper;
 
@@ -39,7 +39,7 @@ public class PaymentCancelRequestedConsumer {
     )
     @Transactional
     public void handle(PaymentCanceledEvent event) {
-        inventoryFacadeService.cancelInventory(
+        inventoryService.cancelInventory(
             InventoryCancelCommand.of(event.orderId())
         );
 

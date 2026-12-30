@@ -10,6 +10,7 @@ import com.barofarm.payment.payment.domain.PaymentRepository;
 import com.barofarm.payment.payment.domain.PaymentStatus;
 import com.barofarm.payment.payment.exception.PaymentErrorCode;
 import com.barofarm.payment.payment.infrastructure.kafka.producer.dto.PaymentConfirmedEvent;
+import com.barofarm.payment.payment.infrastructure.kafka.producer.dto.PaymentFailedEvent;
 import com.barofarm.payment.payment.infrastructure.rest.dto.TossPaymentResponse;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -30,8 +31,8 @@ public class PaymentTransactionService {
     private final ObjectMapper objectMapper;
 
     @Transactional
-    public Payment prepareOrderPayment(UUID userId, String paymentKey, UUID orderId, Long amount) {
-        return paymentRepository.save(Payment.pending(userId, paymentKey, orderId, amount));
+    public void prepareOrderPayment(UUID userId, String paymentKey, UUID orderId, Long amount) {
+        paymentRepository.save(Payment.pending(userId, paymentKey, orderId, amount));
     }
 
     @Transactional(readOnly = true)
@@ -45,34 +46,45 @@ public class PaymentTransactionService {
     }
 
     @Transactional
-    public void finishPending(String key, PaymentStatus status, String reason) {
+    public ResponseDto<TossPaymentConfirmInfo> rejectPending(String key, String reason) {
         Payment payment = paymentRepository.findByPaymentKeyForUpdate(key).orElseThrow();
-        if (payment.getStatus() != PaymentStatus.PENDING) {
-            return;
+        if (payment.getStatus() == PaymentStatus.PENDING) {
+            failAndEnqueue(payment, reason);
         }
-        if (status == PaymentStatus.REFUNDED) {
-            payment.refund();
-        } else {
-            payment.fail(reason);
-        }
+        return ResponseDto.ok(TossPaymentConfirmInfo.from(payment));
     }
 
+    // 승인 응답, 즉시 재조회, 스케줄러 복구가 같은 상태 전이 규칙을 사용한다.
     @Transactional
-    public ResponseDto<TossPaymentConfirmInfo> confirmOrderPayment(String paymentKey, TossPaymentResponse response) {
-        Payment payment = paymentRepository.findByPaymentKeyForUpdate(paymentKey).orElseThrow();
-        if (payment.getStatus() != PaymentStatus.PENDING) {
+    public ResponseDto<TossPaymentConfirmInfo> applyResult(String key, TossPaymentResponse response) {
+        Payment payment = paymentRepository.findByPaymentKeyForUpdate(key).orElseThrow();
+        if (payment.getStatus() != PaymentStatus.PENDING || !payment.matches(response)) {
             return ResponseDto.ok(TossPaymentConfirmInfo.from(payment));
         }
-        payment.confirm(response);
+        if ("DONE".equals(response.status())) {
+            payment.confirm(response);
+            enqueue(payment, "payment-confirmed", new PaymentConfirmedEvent(payment.getOrderId(), payment.getAmount()));
+        } else if ("ABORTED".equals(response.status()) || "EXPIRED".equals(response.status())) {
+            failAndEnqueue(payment, response.status());
+        } else if ("CANCELED".equals(response.status())) {
+            payment.refund();
+        }
+        return ResponseDto.ok(TossPaymentConfirmInfo.from(payment));
+    }
+
+    private void failAndEnqueue(Payment payment, String reason) {
+        payment.fail(reason);
+        enqueue(payment, "payment-failed",
+            new PaymentFailedEvent(payment.getOrderId(), payment.getUserId(), payment.getAmount()));
+    }
+
+    private void enqueue(Payment payment, String topic, Object event) {
         try {
-            String payload = objectMapper.writeValueAsString(
-                new PaymentConfirmedEvent(payment.getOrderId(), payment.getAmount()));
             outboxRepository.save(PaymentOutboxEvent.pending("PAYMENT", payment.getId().toString(),
-                "payment-confirmed", payment.getOrderId().toString(), payload));
+                topic, payment.getOrderId().toString(), objectMapper.writeValueAsString(event)));
         } catch (JsonProcessingException e) {
             throw new CustomException(PaymentErrorCode.OUTBOX_SERIALIZATION_FAILED);
         }
-        return ResponseDto.ok(TossPaymentConfirmInfo.from(payment));
     }
 
 }

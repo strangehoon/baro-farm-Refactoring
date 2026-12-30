@@ -41,8 +41,6 @@ class InventoryReservationJpaRepositoryTest {
             .containsExactlyInAnyOrder(first.getId(), second.getId());
         UUID missing = UUID.randomUUID();
         assertThat(reservations.findAllByOrderId(missing)).isEmpty();
-        assertThat(reservations.existsByOrderId(order)).isTrue();
-        assertThat(reservations.existsByOrderId(missing)).isFalse();
     }
 
     @Test

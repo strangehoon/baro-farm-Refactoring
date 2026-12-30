@@ -17,14 +17,4 @@ public class InventoryReservationRepositoryAdapter implements InventoryReservati
     public List<InventoryReservation> findAllByOrderId(UUID orderId) {
         return jpaRepository.findAllByOrderId(orderId);
     }
-
-    @Override
-    public boolean existsByOrderId(UUID orderId) {
-        return jpaRepository.existsByOrderId(orderId);
-    }
-
-    @Override
-    public InventoryReservation save(InventoryReservation inventoryReservation) {
-        return jpaRepository.save(inventoryReservation);
-    }
 }

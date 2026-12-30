@@ -107,9 +107,7 @@ public class RefundOrchestrator {
     }
 
     private void validate(Payment payment, TossPaymentResponse response) {
-        if (response == null || !payment.getPaymentKey().equals(response.paymentKey())
-            || !payment.getOrderId().toString().equals(response.orderId())
-            || !payment.getAmount().equals(response.totalAmount())) {
+        if (response == null || !payment.matches(response)) {
             throw new IllegalStateException("Refund response does not match payment");
         }
     }

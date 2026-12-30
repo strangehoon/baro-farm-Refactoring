@@ -61,9 +61,7 @@ public class Inventory extends BaseEntity {
     }
 
     public void markReserve(Long requestedQuantity) {
-        if (requestedQuantity == null || requestedQuantity <= 0) {
-            throw new CustomException(INVALID_REQUEST);
-        }
+        validateQuantity(requestedQuantity);
         long reservableQuantity = this.quantity - this.reservedQuantity;
         if (reservableQuantity < requestedQuantity) {
             throw new CustomException(INSUFFICIENT_STOCK);
@@ -72,9 +70,7 @@ public class Inventory extends BaseEntity {
     }
 
     public void confirm(Long requestedQuantity) {
-        if (requestedQuantity == null || requestedQuantity <= 0) {
-            throw new CustomException(INVALID_REQUEST);
-        }
+        validateQuantity(requestedQuantity);
 
         if (this.quantity < requestedQuantity) {
             throw new CustomException(INSUFFICIENT_STOCK);
@@ -89,9 +85,7 @@ public class Inventory extends BaseEntity {
     }
 
     public void markCancel(Long requestedQuantity) {
-        if (requestedQuantity == null || requestedQuantity <= 0) {
-            throw new CustomException(INVALID_REQUEST);
-        }
+        validateQuantity(requestedQuantity);
 
         if (this.reservedQuantity < requestedQuantity) {
             throw new CustomException(RESERVED_QUANTITY_NOT_ENOUGH);
@@ -101,9 +95,7 @@ public class Inventory extends BaseEntity {
     }
 
     public void restoreConfirmedQuantity(Long requestedQuantity) {
-        if (requestedQuantity == null || requestedQuantity <= 0) {
-            throw new CustomException(INVALID_REQUEST);
-        }
+        validateQuantity(requestedQuantity);
 
         this.quantity += requestedQuantity;
     }
@@ -111,5 +103,11 @@ public class Inventory extends BaseEntity {
     public void addInventoryReservation(InventoryReservation inventoryReservation) {
         this.inventoryReservations.add(inventoryReservation);
         inventoryReservation.assignInventory(this);
+    }
+
+    private void validateQuantity(Long requestedQuantity) {
+        if (requestedQuantity == null || requestedQuantity <= 0) {
+            throw new CustomException(INVALID_REQUEST);
+        }
     }
 }

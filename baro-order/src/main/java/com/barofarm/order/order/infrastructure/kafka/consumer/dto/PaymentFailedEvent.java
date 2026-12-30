@@ -2,8 +2,4 @@ package com.barofarm.order.order.infrastructure.kafka.consumer.dto;
 
 import java.util.UUID;
 
-public record PaymentCanceledEvent(
-    UUID orderId,
-    Long amount
-) {
-}
+public record PaymentFailedEvent(UUID orderId, UUID userId, Long amount) {}

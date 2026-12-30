@@ -1,7 +1,6 @@
 package com.barofarm.payment.payment.application;
 
 import com.barofarm.payment.payment.domain.Payment;
-import com.barofarm.payment.payment.domain.PaymentStatus;
 import com.barofarm.payment.payment.infrastructure.rest.TossPaymentClient;
 import com.barofarm.payment.payment.infrastructure.rest.dto.TossPaymentResponse;
 import lombok.RequiredArgsConstructor;
@@ -20,17 +19,9 @@ public class PendingPaymentRecoveryScheduler {
     public void recoverPendingPayments() {
         for (Payment payment : transactionService.findStalePending()) {
             try {
-                if (payment.getStatus() != PaymentStatus.PENDING) {
-                    continue;
-                }
                 TossPaymentResponse response = tossPaymentClient.findPayment(payment.getPaymentKey());
-                if (response != null && "DONE".equals(response.status())) {
-                    transactionService.confirmOrderPayment(payment.getPaymentKey(), response);
-                } else if (response != null && "CANCELED".equals(response.status())) {
-                    transactionService.finishPending(payment.getPaymentKey(), PaymentStatus.REFUNDED, null);
-                } else if (response != null && ("ABORTED".equals(response.status())
-                        || "EXPIRED".equals(response.status()))) {
-                    transactionService.finishPending(payment.getPaymentKey(), PaymentStatus.FAILED, response.status());
+                if (response != null) {
+                    transactionService.applyResult(payment.getPaymentKey(), response);
                 }
             } catch (RuntimeException exception) {
                 log.warn("Pending payment recovery deferred. paymentId={}", payment.getId(), exception);

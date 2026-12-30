@@ -6,6 +6,8 @@ import com.barofarm.exception.CustomException;
 import com.barofarm.product.inventory.application.dto.request.InventoryCancelCommand;
 import com.barofarm.product.inventory.application.dto.request.InventoryConfirmCommand;
 import com.barofarm.product.inventory.application.dto.request.InventoryReserveCommand;
+import com.barofarm.product.inventory.exception.InventoryErrorCode;
+import java.util.Set;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.dao.CannotAcquireLockException;
@@ -17,62 +19,57 @@ import org.springframework.stereotype.Component;
 @RequiredArgsConstructor
 public class InventoryFacadeService {
 
-    private static final int MAX_RETRY = 3;
+    private static final int MAX_ATTEMPTS = 3;
+    private static final Set<InventoryErrorCode> CONFIRMATION_FAILURES = Set.of(
+        InventoryErrorCode.INVENTORY_RESERVATION_NOT_FOUND,
+        InventoryErrorCode.ALREADY_CANCELED,
+        InventoryErrorCode.INSUFFICIENT_STOCK,
+        InventoryErrorCode.RESERVED_QUANTITY_NOT_ENOUGH
+    );
 
     private final InventoryService inventoryService;
 
-    public void confirmForPaymentSaga(UUID orderId) {
+    // 재고 확정에 성공하면 true, 확정 실패 후 예약 해제를 처리하면 false를 반환한다.
+    // 기술적 오류나 예약 해제 중 발생한 예외는 전파하여 Kafka 컨슈머가 트랜잭션 전체를 재시도한다.
+    public boolean confirmForPaymentSaga(UUID orderId) {
         try {
-            confirmInventory(InventoryConfirmCommand.of(orderId));
+            inventoryService.confirmInventory(InventoryConfirmCommand.of(orderId));
+            return true;
         } catch (CustomException e) {
-            if (e.getErrorCode() == RESERVATION_RETRY_EXCEEDED) {
+            if (!CONFIRMATION_FAILURES.contains(e.getErrorCode())) {
                 throw e;
             }
-            cancelInventory(InventoryCancelCommand.of(orderId));
-            throw e;
+            inventoryService.cancelInventory(InventoryCancelCommand.of(orderId));
+            return false;
         }
     }
 
     public void reserveInventory(InventoryReserveCommand command) {
-        for (int attempt = 1; attempt <= MAX_RETRY; attempt++) {
+        try {
+            retryHttpOperation(() -> inventoryService.reserveInventory(command));
+        } catch (DataIntegrityViolationException e) {
+            // 중복 키 충돌로 롤백된 뒤 별도 트랜잭션에서 기존 예약을 확인한다.
+            if (!inventoryService.isReserved(command.orderId())) {
+                throw e;
+            }
+        }
+    }
+
+    public void cancelInventory(InventoryCancelCommand command) {
+        retryHttpOperation(() -> inventoryService.cancelInventory(command));
+    }
+
+    // HTTP 요청은 서비스 트랜잭션이 끝난 뒤 새 트랜잭션에서 다시 시도한다.
+    private void retryHttpOperation(Runnable action) {
+        for (int attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
             try {
-                inventoryService.reserveInventory(command);
-                return;
-            } catch (DataIntegrityViolationException e) {
-                // 커밋 중 중복 키 충돌이 발생하면 롤백 후 별도 트랜잭션에서 기존 예약을 확인한다.
-                if (!inventoryService.isReserved(command.orderId())) {
-                    throw e;
-                }
+                action.run();
                 return;
             } catch (ObjectOptimisticLockingFailureException | CannotAcquireLockException e) {
-                // 낙관적 락 충돌이나 데드락이 발생하면 새 트랜잭션에서 재고를 다시 읽는다.
-                if (attempt == MAX_RETRY) {
+                if (attempt == MAX_ATTEMPTS) {
                     throw new CustomException(RESERVATION_RETRY_EXCEEDED);
                 }
             }
         }
-    }
-
-    public void confirmInventory(InventoryConfirmCommand command) {
-        retry(() -> inventoryService.confirmInventory(command));
-    }
-
-    public void cancelInventory(InventoryCancelCommand command) {
-        retry(() -> inventoryService.cancelInventory(command));
-    }
-
-    private void retry(Runnable action) {
-        int tryCount = 0;
-
-        while (tryCount < MAX_RETRY) {
-            try {
-                action.run();
-                return;
-            } catch (ObjectOptimisticLockingFailureException e) {
-                tryCount++;
-            }
-        }
-
-        throw new CustomException(RESERVATION_RETRY_EXCEEDED);
     }
 }

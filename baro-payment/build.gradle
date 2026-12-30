@@ -62,3 +62,31 @@ tasks.named('test') {
 jar {
     enabled = false
 }
+
+// 실제 Kafka와 MySQL이 필요한 서비스 간 테스트는 명시적으로 실행한다.
+sourceSets {
+    integrationTest {
+        compileClasspath += sourceSets.main.output
+        runtimeClasspath += sourceSets.main.output
+    }
+}
+configurations {
+    integrationTestImplementation.extendsFrom testImplementation
+    integrationTestRuntimeOnly.extendsFrom testRuntimeOnly
+}
+dependencies {
+    integrationTestImplementation 'org.testcontainers:kafka'
+}
+
+tasks.register('integrationTest', Test) {
+    group = 'verification'
+    useJUnitPlatform()
+    testClassesDirs = sourceSets.integrationTest.output.classesDirs
+    classpath = sourceSets.integrationTest.runtimeClasspath
+    outputs.upToDateWhen { false }
+    ['order', 'product'].each { service ->
+        def app = project(":baro-${service}").tasks.named('bootJar')
+        dependsOn app
+        doFirst { systemProperty "${service}.jar", app.get().archiveFile.get().asFile.absolutePath }
+    }
+}

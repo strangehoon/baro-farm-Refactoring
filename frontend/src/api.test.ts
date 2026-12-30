@@ -96,6 +96,37 @@ describe('결제창 재진입', () => {
     expect(fetchMock.mock.calls[3][1]?.headers).not.toEqual(fetchMock.mock.calls[0][1]?.headers)
   })
 
+  it('승인 거절 후 동일한 장바구니로 주문하면 새 키를 발급한다', async () => {
+    fetchMock.mockResolvedValueOnce(reply({ orderId: 'A', status: 'AWAITING_PAYMENT' }))
+      .mockResolvedValueOnce(reply({ status: 'FAILED' }))
+      .mockResolvedValueOnce(reply({ orderId: 'B', status: 'AWAITING_PAYMENT' }))
+
+    await createOrder(user, cart)
+    await confirmPayment(user, 'key', 'A', 5000)
+    expect(isConfirmationPending(user, 'A')).toBe(false)
+    expect((await createOrder(user, cart)).orderId).toBe('B')
+    expect(requestKey(2)).toBeTruthy()
+    expect(requestKey(2)).not.toBe(requestKey(0))
+  })
+
+  it('승인 결과가 불확실하면 기존 주문을 유지하고 복구 후 실패가 확인돼야 새 주문을 만든다', async () => {
+    const order = { orderId: 'A', status: 'AWAITING_PAYMENT' }
+    fetchMock.mockResolvedValueOnce(reply(order))
+      .mockResolvedValueOnce(reply({ status: 'PENDING' }))
+      .mockResolvedValueOnce(reply(order))
+      .mockResolvedValueOnce(reply({ ...order, status: 'FAILED' }))
+      .mockResolvedValueOnce(reply({ ...order, orderId: 'B' }))
+
+    await createOrder(user, cart)
+    await confirmPayment(user, 'key', 'A', 5000)
+    expect((await createOrder(user, cart)).orderId).toBe('A')
+    expect(isConfirmationPending(user, 'A')).toBe(true)
+    expect((await createOrder(user, cart)).orderId).toBe('B')
+    expect(isConfirmationPending(user, 'A')).toBe(false)
+    expect(requestKey(4)).toBeTruthy()
+    expect(requestKey(4)).not.toBe(requestKey(0))
+  })
+
   it('승인 확인 중인 주문을 기억하고 뒤늦은 승인 응답이 새 구매를 지우지 않는다', async () => {
     const order = { orderId: 'A', status: 'AWAITING_PAYMENT' }
     fetchMock.mockResolvedValueOnce(reply(order)).mockRejectedValueOnce(new TypeError('offline'))

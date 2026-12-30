@@ -325,7 +325,7 @@ describe('API individual Toss payment flow', () => {
       render(<App />)
 
       const expectedMessage = status === 'FAILED'
-        ? '결제가 승인되지 않았습니다.'
+        ? '결제가 승인되지 않았습니다. 장바구니에서 다시 주문해 주세요.'
         : '결제가 취소 또는 환불되어 완료되지 않았습니다.'
       await waitFor(() => expect(alert).toHaveBeenCalledWith(expectedMessage))
       expect(screen.queryByText('결제가 완료됐습니다.')).not.toBeInTheDocument()

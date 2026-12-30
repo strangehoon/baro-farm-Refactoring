@@ -28,14 +28,4 @@ public class InventoryRepositoryAdapter implements InventoryRepository {
     public Inventory save(Inventory inventory) {
         return inventoryJpaRepository.save(inventory);
     }
-
-    @Override
-    public void delete(Inventory inventory) {
-        inventoryJpaRepository.delete(inventory);
-    }
-
-    @Override
-    public void deleteAllByProductId(UUID productId) {
-        inventoryJpaRepository.deleteAllByProductId(productId);
-    }
 }
